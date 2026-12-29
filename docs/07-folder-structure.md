@@ -254,6 +254,11 @@ Repo layer note: the team's template calls Prisma from services directly, and AG
 | src/utils/logger.ts | Util | Pino logger with redaction list | tests/utils/logger.test.ts |
 | src/utils/redact.ts | Util | Field redaction list (password, token, code, phone) | tests/utils/redact.test.ts |
 | src/utils/rate-store.ts | Util | Counter store abstraction | tests/utils/rate-store.test.ts |
+| src/utils/auth-cookies.ts | Util | Set and clear the httpOnly access and refresh cookies (controllers only) | tests/utils/auth-cookies.test.ts |
+| src/config/db.ts | Config | Prisma client with the pg driver adapter | — |
+| src/constants/index.ts | Constants | HTTP status, error codes (5.5), roles, cookie names | — |
+| src/routes/system.routes.ts | Routes | `GET /health` (liveness) and `GET /ready` (database check) | tests/routes/system.routes.test.ts |
+| src/generated/prisma/ | Generated | Prisma client output. Not in Git; made by `prisma generate` | — |
 | src/types/express.d.ts | Types | `req.user`, `req.validatedQuery` | — |
 | src/app.ts | App | Express factory | tests/app.test.ts |
 | src/server.ts | Entry | Listen, graceful shutdown | tests/server.test.ts |
@@ -267,15 +272,37 @@ Route order matters: the global middleware order is:
 2. logger
 3. security headers (HSTS, CSP for web)
 4. CORS (exact origins)
-5. app-version (for mobile)
-6. maintenance
-7. body parser (size limit 1 MB, uploads use signed URLs)
-8. rate limit (global)
-9. routes
-10. not-found
-11. error handler (last)
+5. system routes (`/health`, `/ready`), so load balancers are never rate limited
+6. app-version (for mobile)
+7. maintenance
+8. rate limit (global), before the body parser so blocked requests are not parsed
+9. body parser (size limit 1 MB, uploads use signed URLs) and cookie parser
+10. routes
+11. not-found
+12. error handler (last)
 
 Webhook routes are mounted **before** the JSON body parser, with a raw body parser, so signatures are checked on the exact bytes (worksim lesson, doc 9 tests this).
+
+### 7.1.10 Backend repo tooling files
+
+| File | Purpose |
+|---|---|
+| Dockerfile | Multi-stage build. `runtime` target (non-root, production deps only, health check) and `migrate` target (`prisma migrate deploy`) |
+| .dockerignore | Keeps `.env`, `.git`, tests and docs out of the image |
+| docker-compose.yml | Local Postgres 16. Profile `app` adds the migrate job and the API |
+| prisma.config.ts | Prisma CLI config (schema and migrations paths, `DATABASE_URL`) |
+| eslint.config.js | ESLint flat config (typescript-eslint, Prettier compatible) |
+| vitest.config.ts | Test config and safe test env values |
+| commitlint.config.js | Conventional Commits rules for the `commit-msg` hook |
+| .husky/pre-commit | lint-staged (ESLint and Prettier on staged files) |
+| .husky/commit-msg | commitlint |
+| .husky/pre-push | Lint, format check, typecheck and all tests |
+| .github/workflows/ci.yml | Quality, tests on Postgres 16, audit and secret scan, Docker image smoke test |
+| .github/workflows/pr-policy.yml | Checks the PR description sections |
+| .github/pull_request_template.md | PR description template that passes the PR policy |
+| .github/dependabot.yml | Weekly updates for npm, GitHub Actions and Docker |
+| .editorconfig, .gitattributes, .prettierignore | Line endings and formatting |
+| tests/helpers/testApp.ts | Small Express app with the real middlewares for HTTP tests (helper, not a mirror test) |
 
 ---
 
