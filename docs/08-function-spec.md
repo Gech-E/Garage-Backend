@@ -1,6 +1,6 @@
 # 8. Function-Level Specification
 
-**Project:** Meda Garage · **Status:** Final draft v1.0 (for review) · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Final draft v1.2 (for review, updated with owner decisions D-6, D-26, D-37) · **Date:** 29 Dec 2026
 **Phase:** P1 for functions F-01 to F-46. P2 functions are in 8.4 and are not implemented in P1.
 **Depends on:** 3 to 7
 **Feeds into:** Implementation prompts (one function per prompt, team guideline 7.2), 9. Test plan
@@ -19,7 +19,7 @@
 | Logs | Never log passwords, OTP, codes, tokens, full phone numbers or provider secrets. Log `requestId`, IDs and outcome. |
 | Transactions | Any function that changes two or more rows uses one DB transaction. |
 | Concurrency | Rows changed by users use `version` checks (doc 4). Stock uses conditional updates. |
-| Idempotency | Functions that create money, orders, deliveries, returns or uploads accept an `idempotencyKey` or a natural key (unique in DB). |
+| Idempotency | Every function that changes money, stock or state is safe to run twice: it takes an `idempotencyKey` or `clientEventId`, or relies on a natural unique key (`StockMovement`, `PaymentEvent`, ledger `entryGroupId`, `CashEntry` per order), or a conditional update on the current status. The full map is in doc 5, 5.1.3. Each function below states its own rule in "Idempotency" or "Edge cases". |
 | External calls | 10 s timeout. Retry only on network error or 5xx, max 2 retries with backoff (200 ms, 800 ms). Never retry payment create without idempotency. |
 | Owner check | Every function that acts for a user takes the actor, and checks that the actor owns or may act on the resource. |
 
@@ -28,52 +28,59 @@
 ## 8.1 Index
 
 | # | Function | File | Use case | Scrutiny | Phase |
+|---|---|---|---|---|---|
 | F-01 | normalisePhone | src/utils/phone.ts | UC-01 | Medium | P1 |
-| F-02 | validatePasswordPolicy | src/security/password.ts | UC-01, UC-02 | High |
-| F-03 | generateOtpCode, hashOtpCode, compareOtp | src/security/otp.ts | UC-01, UC-02 | High |
-| F-04 | requestOtp | src/services/otp.service.ts | UC-01, UC-02 | High |
-| F-05 | verifyOtp | src/services/otp.service.ts | UC-01, UC-02 | High |
-| F-06 | registerUser | src/services/auth.service.ts | UC-01 | High |
-| F-07 | loginWithPassword | src/services/auth.service.ts | UC-01 | High |
-| F-08 | recordFailedSignIn | src/services/auth.service.ts | UC-01 | High |
-| F-09 | rotateRefreshToken | src/services/session.service.ts | UC-01 | High |
-| F-10 | revokeSessionFamily | src/services/session.service.ts | UC-02 | High |
-| F-11 | resetPassword | src/services/auth.service.ts | UC-02 | High |
-| F-12 | changePhone | src/services/auth.service.ts | UC-02 | High |
-| F-13 | computeDisplayPrice | packages/money/src/display-price.ts | UC-04, UC-05 | High |
-| F-14 | computeDeliveryFee | packages/money/src/fees.ts | UC-06 | High |
-| F-15 | computeCommission | packages/money/src/commission.ts | UC-09 | High |
-| F-16 | computeGrandTotal | packages/money/src/totals.ts | UC-06 | High |
-| F-17 | buildQuote | src/services/quote.service.ts | UC-06 | High |
-| F-18 | placeOrder | src/services/order.service.ts | UC-06 | High |
-| F-19 | reserveStock, releaseStock, consumeStock | src/services/stock.service.ts | UC-04, UC-06, UC-07 | High |
-| F-20 | acceptOrder, rejectOrder | src/services/order-acceptance.service.ts | UC-07 | High |
-| F-21 | cancelOrder | src/services/order.service.ts | UC-06 | High |
-| F-22 | expireMerchantResponses | src/services/order-timeout.service.ts | UC-07 | High |
-| F-23 | handleTelebirrCallback | src/webhooks/telebirr.webhook.ts + payment.service.ts | UC-06 | High |
-| F-24 | canTransition (order, delivery, return, payment) | src/statemachines/* | All | High |
-| F-25 | createDeliveryOffers, acceptDeliveryOffer | src/services/delivery.service.ts | UC-08 | High |
-| F-26 | advanceDeliveryStep | src/services/delivery.service.ts | UC-08 | High |
-| F-27 | confirmDeliveryCode | src/services/delivery-code.service.ts | UC-08 | High |
-| F-28 | recordCashCollected | src/services/cash.service.ts | UC-09 | High |
-| F-29 | enforceRiderCashLimit | src/services/cash.service.ts | UC-09 | High |
-| F-30 | processOfflineQueue | src/services/delivery-sync.service.ts | UC-08 | High |
-| F-31 | createReturn | src/services/return.service.ts | UC-10 | High |
-| F-32 | decideReturn | src/services/return-decision.service.ts | UC-10 | High |
-| F-33 | computeRefundAmount | src/services/return-decision.service.ts | UC-10 | High |
-| F-34 | submitReview | src/services/review.service.ts | UC-11 | Medium |
-| F-35 | buildPayoutBatch | src/services/payout.service.ts | UC-09, UC-15 | High |
-| F-36 | approvePayoutBatch | src/services/payout.service.ts | UC-15 | High |
-| F-37 | retryRefund | src/services/refund.service.ts | UC-09 | High |
-| F-38 | requestDataExport | src/services/data-request.service.ts | UC-16 | High |
-| F-39 | requestAccountDeletion, runDeletionJob | src/services/data-request.service.ts | UC-16 | High |
-| F-40 | bulkImportListings | src/services/import.service.ts | UC-04 | High |
-| F-41 | runStaleStockJob | src/jobs/handlers/stale-stock.job.ts | UC-04 | Medium |
-| F-42 | applyAdminUserAction | src/services/admin.service.ts | UC-13 | High |
-| F-43 | publishConfigVersion | src/services/config.service.ts | UC-13 | High |
-| F-44 | enqueueNotification, sendCriticalNotification | src/services/notification*.service.ts | UC-12 | High |
-| F-45 | verifyRawSignature | src/integrations/telebirr/telebirr.signature.ts | UC-06 | High |
-| F-46 | redact | src/utils/redact.ts | All | High |
+| F-02 | validatePasswordPolicy | src/security/password.ts | UC-01, UC-02 | High | P1 |
+| F-03 | generateOtpCode, hashOtpCode, compareOtp | src/security/otp.ts | UC-01, UC-02 | High | P1 |
+| F-04 | requestOtp | src/services/otp.service.ts | UC-01, UC-02 | High | P1 |
+| F-05 | verifyOtp | src/services/otp.service.ts | UC-01, UC-02 | High | P1 |
+| F-06 | registerUser | src/services/auth.service.ts | UC-01 | High | P1 |
+| F-07 | loginWithPassword | src/services/auth.service.ts | UC-01 | High | P1 |
+| F-08 | recordFailedSignIn | src/services/auth.service.ts | UC-01 | High | P1 |
+| F-09 | rotateRefreshToken | src/services/session.service.ts | UC-01 | High | P1 |
+| F-10 | revokeSessionFamily | src/services/session.service.ts | UC-02 | High | P1 |
+| F-11 | resetPassword | src/services/auth.service.ts | UC-02 | High | P1 |
+| F-12 | changePhone | src/services/auth.service.ts | UC-02 | High | P1 |
+| F-13 | computeDisplayPrice | src/money/display-price.ts | UC-04, UC-05 | High | P1 |
+| F-14 | computeDeliveryFee | src/money/fees.ts | UC-06 | High | P1 |
+| F-15 | computeCommission | src/money/commission.ts | UC-09 | High | P1 |
+| F-16 | computeGrandTotal | src/money/totals.ts | UC-06 | High | P1 |
+| F-17 | buildQuote | src/services/quote.service.ts | UC-06 | High | P1 |
+| F-18 | placeOrder | src/services/order.service.ts | UC-06 | High | P1 |
+| F-19 | reserveStock, releaseStock, consumeStock, restockStock | src/services/stock.service.ts | UC-04, UC-06, UC-07, UC-10 | High | P1 |
+| F-20 | acceptOrder, rejectOrder | src/services/order-acceptance.service.ts | UC-07 | High | P1 |
+| F-21 | cancelOrder | src/services/order.service.ts | UC-06 | High | P1 |
+| F-22 | expireMerchantResponses | src/services/order-timeout.service.ts | UC-07 | High | P1 |
+| F-23 | handleTelebirrCallback | src/webhooks/telebirr.webhook.ts + payment.service.ts | UC-06 | High | P1 |
+| F-24 | canTransition (order, delivery, return, payment) | src/statemachines/* | All | High | P1 |
+| F-25 | createDeliveryOffers, acceptDeliveryOffer | src/services/delivery.service.ts | UC-08 | High | P1 |
+| F-26 | advanceDeliveryStep | src/services/delivery.service.ts | UC-08 | High | P1 |
+| F-27 | confirmDeliveryCode | src/services/delivery-code.service.ts | UC-08 | High | P1 |
+| F-28 | recordCashCollected | src/services/cash.service.ts | UC-09 | High | P1 |
+| F-29 | enforceRiderCashLimit | src/services/cash.service.ts | UC-09 | High | P1 |
+| F-30 | processOfflineQueue | src/services/delivery-sync.service.ts | UC-08 | High | P1 |
+| F-31 | createReturn | src/services/return.service.ts | UC-10 | High | P1 |
+| F-32 | decideReturn | src/services/return-decision.service.ts | UC-10 | High | P1 |
+| F-33 | computeRefundAmount | src/money/refund.ts (pure; called by return-decision.service.ts) | UC-10 | High | P1 |
+| F-34 | submitReview | src/services/review.service.ts | UC-11 | Medium | P1 |
+| F-35 | buildPayoutBatch | src/services/payout.service.ts | UC-09, UC-15 | High | P1 |
+| F-36 | approvePayoutBatch | src/services/payout.service.ts | UC-15 | High | P1 |
+| F-37 | retryRefund | src/services/refund.service.ts | UC-09 | High | P1 |
+| F-38 | requestDataExport | src/services/data-request.service.ts | UC-16 | High | P1 |
+| F-39 | requestAccountDeletion, runDeletionJob | src/services/data-request.service.ts | UC-16 | High | P1 |
+| F-40 | bulkImportListings | src/services/import.service.ts | UC-04 | High | P1 |
+| F-41 | runStaleStockJob | src/jobs/handlers/stale-stock.job.ts | UC-04 | Medium | P1 |
+| F-42 | applyAdminUserAction | src/services/admin.service.ts | UC-13 | High | P1 |
+| F-43 | publishConfigVersion | src/services/config.service.ts | UC-13 | High | P1 |
+| F-44 | enqueueNotification, sendCriticalNotification | src/services/notification*.service.ts | UC-12 | High | P1 |
+| F-45 | verifyRawSignature | src/integrations/telebirr/telebirr.signature.ts | UC-06 | High | P1 |
+| F-46 | redact | src/utils/redact.ts | All | High | P1 |
+| F-47 | initUpload, completeUpload, processUpload | src/services/upload.service.ts, src/jobs/upload-process.job.ts | UC-03, UC-04, UC-10 | High | P1 |
+| F-48 | completeDeliveredOrders | src/jobs/complete-order.job.ts | UC-06, UC-09 | High | P1 |
+| F-49 | issueDeliveryCode, reissueDeliveryCode | src/services/delivery-code.service.ts | UC-08 | High | P1 |
+| F-50 | markReadyForPickup, confirmPickupCode | src/services/pickup.service.ts | UC-06 | High | P1 |
+| F-51 | socialSignIn, completeSocialSignUp | src/services/social.service.ts | UC-01, UC-02 | High | P1 |
+| F-52 | verifyMfa (TOTP and recovery code) | src/services/mfa.service.ts | UC-13, UC-17 | High | P1 |
 
 ---
 
@@ -130,9 +137,9 @@ Examples: `0912 34 56 78` → `+251912345678`. `+251 91 234 5678` → `+25191234
 | Signature | `requestOtp(input: { phone: string; purpose: OtpPurpose; deviceId: string; ip: string; language: "en" \| "am" }, deps, now: Date): Promise<{ otpRequestId: string; expiresInSeconds: 300; resendInSeconds: 60 }>` |
 | Purpose | Create and send one OTP. |
 | Use case | UC-01, UC-02. FR-001 to FR-006. SC-06. |
-| Steps | 1. `phone = normalisePhone(input.phone)`. 2. Count sends for this phone in last 60 minutes. If ≥ 5: throw 429 `OTP_SEND_LIMIT` with `retryAfter`. 3. Count sends for this device in last 24 hours. If ≥ 10: throw 429 same. 4. If `purpose = register` and an active user with this phone exists: throw 409 `PHONE_ALREADY_REGISTERED`. 5. If `purpose = login` or `reset_password` and no user exists: still create a row and return the same response (no enumeration). Do not send SMS. 6. Generate code, hash it, insert `OtpRequest` with `expiresAt = now + 5 min`. 7. Enqueue SMS job (`send_notification` with type `otp`). The code is in the job payload only, encrypted, and deleted after send. 8. Return the response. |
+| Steps | 1. `phone = normalisePhone(input.phone)`. 1a. Load `OtpLock` for the phone's blind index. If `lockedUntil > now`: throw 423 `OTP_LOCKED` with `retryAfter` (FR-007). 2. Count sends for this phone in last 60 minutes. If ≥ 5: throw 429 `OTP_SEND_LIMIT` with `retryAfter`. 3. Count sends for this device in last 24 hours. If ≥ 10: throw 429 same. 4. If `purpose = register` and an active user with this phone exists: throw 409 `PHONE_ALREADY_REGISTERED`. 5. If `purpose = login` or `reset_password` and no user exists: still create a row and return the same response (no enumeration). Do not send SMS. 6. Generate code, hash it, insert `OtpRequest` with `expiresAt = now + 5 min`. 7. Enqueue SMS job (`send_notification` with type `otp`). The code is in the job payload only, encrypted, and deleted after send. 8. Return the response. |
 | Side effects | Writes `OtpRequest`. Enqueues SMS. |
-| Throws | 400 `INVALID_PHONE`; 409 `PHONE_ALREADY_REGISTERED`; 429 `OTP_SEND_LIMIT`; 503 `SMS_UNAVAILABLE` (only if the job cannot be queued). |
+| Throws | 400 `INVALID_PHONE`; 409 `PHONE_ALREADY_REGISTERED`; 423 `OTP_LOCKED`; 429 `OTP_SEND_LIMIT`; 503 `SMS_UNAVAILABLE` (only if the job cannot be queued). |
 | Edge cases | Two requests in the same second: both allowed under limit. Device ID missing: treat as `unknown` and apply the phone limit only. SMS provider down: job retries on secondary (NFR-08). Staff phone numbers: same rules. |
 | Test file | tests/services/otp.service.test.ts |
 
@@ -146,10 +153,10 @@ Note on the code in the job payload: the code is in an encrypted field for at mo
 |---|---|
 | Signature | `verifyOtp(input: { otpRequestId: string; code: string }, deps, now: Date): Promise<{ verificationToken: string; expiresInSeconds: 300 }>` |
 | Purpose | Check the code and issue a short-lived verification token. |
-| Steps | 1. Load `OtpRequest` by id in a transaction with `FOR UPDATE`. 2. If not found: 404 `NOT_FOUND`. 3. If `usedAt` set: 410 `OTP_USED`. 4. If `expiresAt <= now`: 410 `OTP_EXPIRED`. 5. If `wrongAttempts >= 5` or `lockedUntil > now`: 423 `OTP_LOCKED`. 6. If `!compareOtp`: `wrongAttempts + 1`. If it reaches 5, set `lockedUntil = now + 15 min`. Commit. Throw 401 `INVALID_CODE` (use a message, not the count). 7. If right: set `usedAt = now`. Create `verificationToken` (random 32 bytes, stored as hash in `VerificationToken` with purpose and 5 min expiry). Commit. Return token. |
-| Side effects | Updates `OtpRequest`. Creates a verification token row. |
+| Steps | 1. Load `OtpRequest` by id in a transaction with `FOR UPDATE`. 2. If not found: 404 `NOT_FOUND`. 3. If `usedAt` set: 410 `OTP_USED`. 4. If `expiresAt <= now`: 410 `OTP_EXPIRED`. 5. Lock the `OtpLock` row for the phone (upsert, `FOR UPDATE`). If `lockedUntil > now`: 423 `OTP_LOCKED`. If `windowStartedAt` is older than 15 minutes: reset `wrongCount = 0`, `windowStartedAt = now`. 6. If `!compareOtp`: `OtpRequest.wrongAttempts + 1` and `OtpLock.wrongCount + 1`. If `wrongCount` reaches 5: `OtpLock.lockedUntil = now + 15 min`. Commit. Throw 401 `INVALID_CODE` (use a message, not the count). 7. If right: set `usedAt = now`, reset `OtpLock.wrongCount = 0`. Create `verificationToken` (random 32 bytes, stored as hash in `VerificationToken` with **purpose and phone blind index** and 5 min expiry). Every consumer checks both. Commit. Return token. |
+| Side effects | Updates `OtpRequest` and `OtpLock`. Creates a verification token row. |
 | Throws | 401 `INVALID_CODE`; 404; 410 `OTP_EXPIRED`, `OTP_USED`; 423 `OTP_LOCKED`. |
-| Edge cases | Two parallel verifies with right code: the row lock lets only one set `usedAt`. The other gets 410 `OTP_USED`. A wrong code after expiry: expiry wins (check expiry first). Locked number from another request: the lock is per OTP request and also per phone (blind index count of wrong attempts in last 15 minutes). |
+| Edge cases | Two parallel verifies with right code: the row lock lets only one set `usedAt`. The other gets 410 `OTP_USED`. A wrong code after expiry: expiry wins (check expiry first). Locked number from another request: the lock is per phone (`OtpLock`), so asking for a new code does not give 5 new tries (doc 10, X-41). |
 | Test file | tests/services/otp.service.test.ts |
 
 ---
@@ -176,10 +183,10 @@ Note on the code in the job payload: the code is in an encrypted field for at mo
 | Signature | `loginWithPassword(input: { phone: string; password: string; rememberMe: boolean; captchaToken?: string; ip: string; deviceId: string; device: string }, deps, now: Date): Promise<{ user: PublicUser; session: NewSession } \| { mfaRequired: true; mfaChallengeToken: string }>` |
 | Purpose | Password sign-in with lockout and CAPTCHA rules. |
 | Use case | UC-01, UC-02. FR-013, FR-020, FR-024, FR-025, FR-032, FR-036. |
-| Steps | 1. Normalise phone (F-01). Invalid format: return 401 `INVALID_CREDENTIALS` (same as unknown). 2. Count failures from this IP in 15 min. If ≥ 3 and no valid `captchaToken`: 428 `CAPTCHA_REQUIRED`. Verify CAPTCHA with provider. 3. Load user by phone blind index. If none: run a dummy Argon2 verify (to keep timing the same), record `LoginAttempt` with `userId = null`, throw 401 `INVALID_CREDENTIALS`. 4. If `status = locked` and `lockedUntil > now`: 423 `ACCOUNT_LOCKED` with `lockedUntil`. 5. If `status` is suspended, banned or deleted: 403 `ACCOUNT_SUSPENDED` with `suspendedReason` and support contact. 6. Verify password (Argon2id). If wrong: F-08. 7. If correct: reset failure counter. If user has an admin_ops, finance, call_center, field_agent or super_admin role: return `mfaRequired` with challenge token (5 min), do not create session. 8. Create session with `rememberMe` (F-09). 9. Record `LoginAttempt` success. Return user and session. |
+| Steps | 1. Normalise phone (F-01). Invalid format: return 401 `INVALID_CREDENTIALS` (same as unknown). 2. Count failures for this device and for this phone in 15 min (IP only above a high threshold, because of carrier-grade NAT, NFR-72). If ≥ 3 and no valid `captchaToken`: 428 `CAPTCHA_REQUIRED`. Verify CAPTCHA with provider. 3. Load user by phone blind index. If none: run a dummy Argon2 verify (to keep timing the same), record `LoginAttempt` with `userId = null`, throw 401 `INVALID_CREDENTIALS`. 4. If `lockedUntil > now`: 423 `ACCOUNT_LOCKED` with `lockedUntil` (a lock is a time, not a status, doc 4). 5. If `status` is suspended, banned or deleted: 403 `ACCOUNT_SUSPENDED` with `suspendedReason` and support contact. If `frozen`: 403 `ACCOUNT_FROZEN` (FR-289). 5a. After a correct password only: `pending_deletion` → cancel the deletion request (`DataRequest.status = cancelled`, user `active`, F-39); `deactivated` → set `active` again. Both are written to AuditLog. 6. Verify password (Argon2id). If wrong: F-08. 7. If correct: reset failure counter. If user has an admin_ops, finance, call_center, field_agent or super_admin role: return `mfaRequired` with challenge token (5 min), do not create session. 8. Create session with `rememberMe` (F-09). 9. Record `LoginAttempt` success. Return user and session. |
 | Side effects | `LoginAttempt` row. Session row. Maybe SMS on lock (via F-08). |
-| Throws | 401 `INVALID_CREDENTIALS`; 403 `ACCOUNT_SUSPENDED`; 423 `ACCOUNT_LOCKED`; 428 `CAPTCHA_REQUIRED`; 502 `UPSTREAM_ERROR` (CAPTCHA provider down: fail closed, show retry). |
-| Edge cases | Account exists but has no password (social-only or OTP-only): respond 401 `INVALID_CREDENTIALS`, and the sign-in screen suggests OTP. Lock expired: auto-unlock if `lockedUntil <= now`. Password changed on another device: old sessions are already revoked (F-11). |
+| Throws | 401 `INVALID_CREDENTIALS`; 403 `ACCOUNT_SUSPENDED`, `ACCOUNT_FROZEN`; 423 `ACCOUNT_LOCKED`; 428 `CAPTCHA_REQUIRED`; 502 `UPSTREAM_ERROR` (CAPTCHA provider down: fail closed, show retry). |
+| Edge cases | Account exists but has no password (social-only or OTP-only): respond 401 `INVALID_CREDENTIALS`, and the sign-in screen suggests OTP. Lock expired: nothing to do, `lockedUntil <= now` means unlocked. Password changed on another device: old sessions are already revoked (F-11). |
 | Test file | tests/services/auth.service.test.ts |
 
 Security note: The dummy verify step stops timing from revealing whether a phone number exists.
@@ -192,9 +199,9 @@ Security note: The dummy verify step stops timing from revealing whether a phone
 |---|---|
 | Signature | `recordFailedSignIn(userId: string \| null, phoneBlindIndex: string, ip: string, deviceId: string, now: Date, deps): Promise<{ locked: boolean; lockedUntil?: Date }>` |
 | Purpose | Count wrong passwords and lock after 5 in 15 minutes. |
-| Rules | Count `LoginAttempt` with `result = wrong_password` for this user in last 15 min. If count reaches 5: set `status = locked`, `lockedUntil = now + 15 min`. Send SMS to owner once per lock (dedupe key `lock:<userId>:<lockedUntil>`). |
+| Rules | Count `LoginAttempt` with `result = wrong_password` for this user in last 15 min. If count reaches 5: set `lockedUntil = now + 15 min` (status does not change). Send SMS to owner once per lock (dedupe key `lock:<userId>:<lockedUntil>`). |
 | Side effects | `LoginAttempt` row. User update. SMS job. |
-| Edge cases | Concurrent wrong attempts: use `UPDATE … WHERE status <> 'locked'` so the SMS is sent once. Attacker locks a real user by typing wrong passwords: accepted trade-off, documented. Lock does not block OTP sign-in (FR-014). Hmm: decision D-23: OTP sign-in should be allowed during lock to limit denial of service, but then the OTP path needs its own limits (already in F-04/F-05). |
+| Edge cases | Concurrent wrong attempts: use `UPDATE … WHERE lockedUntil IS NULL OR lockedUntil <= now` so the SMS is sent once. Attacker locks a real user by typing wrong passwords: accepted trade-off, documented. Lock does not block OTP sign-in (FR-014). Decision D-23: OTP sign-in stays allowed during a password lock, to limit denial of service. The OTP path has its own limits (F-04, F-05, `OtpLock`). |
 | Test file | tests/services/auth.service.test.ts |
 
 ---
@@ -207,10 +214,10 @@ Security note: The dummy verify step stops timing from revealing whether a phone
 | Purpose | Issue and rotate refresh tokens. Detect reuse (NFR-19). |
 | Use case | UC-01. FR-020, FR-027, FR-029. |
 | createSession | Creates `Session` with new `familyId` (UUID), random 32-byte refresh token, `refreshTokenHash = SHA-256(token)`, `expiresAt = now + 30 d (rememberMe) or now + 24 h idle`. Returns raw refresh token once. |
-| rotateRefreshToken steps | 1. Hash the raw token. 2. Find `Session` where `refreshTokenHash = hash OR previousTokenHash = hash`. 3. If not found: 401 `SESSION_EXPIRED`. 4. If found by `previousTokenHash` (already used): revoke the whole family (`revokedAt`, `revokeReason = reuse_detected`), write AuditLog and security notification, throw 401 `SESSION_REUSED`. 5. If `revokedAt` or `expiresAt <= now` or idle too long: 401 `SESSION_EXPIRED`. 6. Conditional update: `UPDATE Session SET previousTokenHash = old, refreshTokenHash = newHash, lastActiveAt = now WHERE id = ? AND refreshTokenHash = oldHash`. If 0 rows: a parallel rotation won. Treat as reuse: revoke family, 401 `SESSION_REUSED`. 7. Issue new access JWT (15 min, claims: user id, role list, session id, token version). Return pair. |
+| rotateRefreshToken steps | 1. Hash the raw token. 2. Find `Session` where `refreshTokenHash = hash OR previousTokenHash = hash`. If not found there, look in `RefreshTokenUse` (all older hashes of every family). 3. Not found anywhere: 401 `SESSION_EXPIRED`. 3a. **Grace (D-46):** found by `previousTokenHash`, `previousRotatedAt > now − 30 s`, and the request comes from the same session's device: return the current pair again (stored encrypted for 30 s only), once. 4. Found by `previousTokenHash` outside the grace, or found in `RefreshTokenUse` (two or more rotations old): revoke the whole family (`revokedAt`, `revokeReason = reuse_detected`), write AuditLog and security notification, throw 401 `SESSION_REUSED`. 5. If `revokedAt` or `expiresAt <= now` or idle too long: 401 `SESSION_EXPIRED`. 6. Conditional update: `UPDATE Session SET previousTokenHash = old, previousRotatedAt = now, refreshTokenHash = newHash, lastActiveAt = now WHERE id = ? AND refreshTokenHash = oldHash`. Insert the old hash into `RefreshTokenUse`. If 0 rows: a parallel rotation won; apply the grace rule (3a), otherwise treat as reuse: revoke family, 401 `SESSION_REUSED`. 7. Issue new access JWT (15 min, HS256, `iss`, `aud`, `kid`; claims: user id, role list, session id, token version). Return pair. |
 | Side effects | Session update. On reuse: family revoke, AuditLog, notification. |
 | Throws | 401 `SESSION_EXPIRED`, `SESSION_REUSED`. |
-| Edge cases | Two tabs refresh at the same moment: the second call looks like reuse. The web client uses one refresh lock in the browser so only one call runs (frontend rule in doc 6). Mobile uses a single refresh queue. Clock skew: server time only. |
+| Edge cases | Two tabs refresh at the same moment: the second call is inside the grace and gets the same pair. The web client uses one refresh lock in the browser so only one call runs (frontend rule in doc 6). Mobile uses a single refresh queue. Clock skew: server time only. Reply lost on 3G and the app retries: covered by the grace (doc 10, X-53). |
 | Test file | tests/services/session.service.test.ts |
 
 ---
@@ -262,7 +269,7 @@ Security note: The dummy verify step stops timing from revealing whether a phone
 | Field | Detail |
 |---|---|
 | Signature | `computeDisplayPrice(priceSantim: number, discountPercent: number): number` |
-| Package | `packages/money/src/display-price.ts` (pure) |
+| Package | `src/money/display-price.ts` (pure) |
 | Purpose | The price the buyer pays per unit after discount. |
 | Use case | UC-04, UC-05, UC-06. FR-083. SC-20. |
 | Formula | `discounted = floor((priceSantim × (100 − discountPercent) + 50) / 100)`. This rounds half up to the nearest santim. |
@@ -270,7 +277,7 @@ Security note: The dummy verify step stops timing from revealing whether a phone
 | Output | Integer santim ≥ 0. |
 | Throws | `RangeError` if inputs are not integers or out of range (the service turns it into 400 `VALIDATION_FAILED`). |
 | Worked examples | 294,120 with 20% → 235,296 (2,352.96 ETB). 100 with 0% → 100. 1 with 90% → 0 (round half up of 0.1 → 0). 99 with 50% → 50 (49.5 rounds up to 50). |
-| Test file | packages/money/tests/display-price.test.ts |
+| Test file | tests/money/display-price.test.ts |
 
 Check against SRS section 8 item 7: the wrong design value 2,451 was 16.7% off 2,941.20. The correct 20% off value is 2,352.96.
 
@@ -281,13 +288,13 @@ Check against SRS section 8 item 7: the wrong design value 2,451 was 16.7% off 2
 | Field | Detail |
 |---|---|
 | Signature | `computeDeliveryFee(zone: { baseFeeSantim: number; perKmFeeSantim: number }, distanceMeters: number): number` |
-| Package | `packages/money/src/fees.ts` |
+| Package | `src/money/fees.ts` |
 | Purpose | Delivery fee from the zone table (FR-129, FR-178). |
 | Formula | `fee = baseFeeSantim + perKmFeeSantim × ceil(distanceMeters / 1000)`. |
 | Rules | Distance is merchant-to-address straight-line or route, decided by Ops (SRS open question 3). Until that is decided, this doc assumes straight-line from the map pin. The fee is shown to the customer before payment. |
 | Throws | `RangeError` for negative distance or non-integer fees. |
 | Edge cases | Distance 0: fee = base. Distance over the zone maximum: the zone check fails first (F-17). |
-| Test file | packages/money/tests/fees.test.ts |
+| Test file | tests/money/fees.test.ts |
 
 ---
 
@@ -296,13 +303,13 @@ Check against SRS section 8 item 7: the wrong design value 2,451 was 16.7% off 2
 | Field | Detail |
 |---|---|
 | Signature | `computeCommission(grossSantim: number, commissionBps: number): number` |
-| Package | `packages/money/src/commission.ts` |
+| Package | `src/money/commission.ts` |
 | Purpose | Platform commission on the item total (FR-142). |
 | Formula | `floor((grossSantim × commissionBps + 5000) / 10000)` (round half up). |
 | Rules | Applied to items total after discount, not delivery fee (decision D-24, confirm with Finance). `commissionBps` is 0 during trial (FR-079, FR-142). |
 | Worked examples | 100,000 santim (1,000 ETB) with 700 bps (7%) → 7,000 (70 ETB). 0 bps → 0. |
 | Throws | `RangeError` if bps < 0 or > 3,000. |
-| Test file | packages/money/tests/commission.test.ts |
+| Test file | tests/money/commission.test.ts |
 
 ---
 
@@ -310,15 +317,15 @@ Check against SRS section 8 item 7: the wrong design value 2,451 was 16.7% off 2
 
 | Field | Detail |
 |---|---|
-| Signature | `computeGrandTotal(input: { itemsSubtotalSantim: number; discountSantim: number; deliveryFeeSantim: number }): number` |
-| Package | `packages/money/src/totals.ts` |
+| Signature | `computeGrandTotal(input: { itemsSubtotalSantim: number; discountSantim: number; promoDiscountSantim: number; deliveryFeeSantim: number }): number` |
+| Package | `src/money/totals.ts` |
 | Purpose | Single formula for the total the customer pays (FR-128). |
-| Formula | `grand = itemsSubtotal − discount + deliveryFee`. |
+| Formula | `grand = itemsSubtotal − discount − promoDiscount + deliveryFee`. Promo is platform-funded and commission uses the amount before promo (D-47). |
 | Rules | All inputs integers ≥ 0. Result must be ≥ 0, otherwise throw. Client never sends this number. |
 | Throws | `RangeError` if any input negative or result negative. |
-| Test file | packages/money/tests/totals.test.ts |
+| Test file | tests/money/totals.test.ts |
 
-Worked example from doc 5: 294,120 − 58,824 + 5,000 = 240,296.
+Worked example from doc 5: 294,120 − 58,824 − 0 + 5,000 = 240,296. With a 10,000 santim promo: 294,120 − 58,824 − 10,000 + 5,000 = 230,296.
 
 ---
 
@@ -328,7 +335,7 @@ Worked example from doc 5: 294,120 − 58,824 + 5,000 = 240,296.
 |---|---|
 | Signature | `buildQuote(input: { userId: string; addressId?: string; fulfilment: "delivery" \| "pickup"; paymentMethod: "cod" \| "telebirr"; promoCode?: string }, deps, now): Promise<Quote>` |
 | Purpose | Show the customer the final numbers before they pay (FR-127 to FR-134). Also used by order creation. |
-| Steps | 1. Load cart (with listings and shop). 2. Check cart has one shop (FR-125). Check shop is verified and open (FR-075). 3. For each line: listing status live, not deleted, quantity ≤ available (`quantity − reservedQuantity`). Collect problems. 4. For each line: `unit = computeDisplayPrice(listing or variant price, discount)`. Line total = unit × qty. 5. Items subtotal = sum of line totals (before discount, see step 6). Discount = sum of (original − discounted) × qty. Subtotal after discount = original sum − discount. Store the field names exactly as doc 4 (`itemsSubtotalSantim` = original sum, `discountSantim` = discount). 6. Delivery: find zone containing `addressId` point (F-18 helper). Outside: 422 `ADDRESS_OUTSIDE_ZONE` (unless pickup). Fee = computeDeliveryFee. Pickup: fee 0. 7. COD: check limit (FR-134): default limit from ConfigVersion; new customer (no completed orders) uses lower limit. Over: 422 `COD_LIMIT_EXCEEDED`. 8. Promo: validate (FR-146). Invalid: return warning, not error. 9. Grand total = computeGrandTotal. 10. Return quote with `quoteId` (stored, valid for 10 minutes) and any warnings. |
+| Steps | 1. Load cart (with listings and shop). 2. Check cart has one shop (FR-125). Check shop is verified and open (FR-075). 3. For each line: listing status live, not deleted, quantity ≤ available (`quantity − reservedQuantity`). Collect problems. 4. For each line: `unit = computeDisplayPrice(listing or variant price, discount)`. Line total = unit × qty. 5. Items subtotal = sum of line totals (before discount, see step 6). Discount = sum of (original − discounted) × qty. Subtotal after discount = original sum − discount. Store the field names exactly as doc 4 (`itemsSubtotalSantim` = original sum, `discountSantim` = discount). 6. Delivery: find zone containing `addressId` point (F-18 helper). Outside: 422 `ADDRESS_OUTSIDE_ZONE` (unless pickup). Fee = computeDeliveryFee. Pickup: fee 0. 7. COD: check limit (FR-134): default limit from ConfigVersion; new customer (no completed orders) uses lower limit. Over: 422 `COD_LIMIT_EXCEEDED`. 8. Promo: validate (FR-146): `PromoCode` active, in date, under total and per-user limits, minimum basket met. `promoDiscountSantim = computePromoDiscount(code, itemsSubtotal − discount)`, never more than that amount. Invalid: return warning `PROMO_INVALID`, promo 0, not an error. 9. Grand total = computeGrandTotal (with promo). 10. Return quote with `quoteId` (stored, valid for 10 minutes) and any warnings. |
 | Side effects | Writes a `Quote` snapshot (short life). No stock change. |
 | Throws | 404 `NOT_FOUND` (cart missing); 409 `ITEM_UNAVAILABLE`, `SHOP_CLOSED`; 422 `ADDRESS_OUTSIDE_ZONE`, `COD_LIMIT_EXCEEDED`. |
 | Edge cases | Cart empty: 422 `CART_EMPTY`. Price changed since cart add: quote uses the current price and returns `priceChanges` list (FR-127, SC-19). Listing has variant options not chosen: 422 `OPTION_REQUIRED`. |
@@ -343,28 +350,31 @@ Worked example from doc 5: 294,120 − 58,824 + 5,000 = 240,296.
 | Signature | `placeOrder(input: { userId: string; quoteId: string; cartVersion: number; idempotencyKey: string; requestHash: string }, deps, now): Promise<{ order: Order; payment: Payment; replayed: boolean }>` |
 | Purpose | Create the order, payment record and stock reservation in one transaction (FR-136, FR-137). |
 | Use case | UC-06. FR-124 to FR-137. NFR-15. SC-23, SC-27. |
-| Steps | 1. Idempotency check: find `IdempotencyKey(userId, key)`. If exists and `requestHash` equals: return stored response (`replayed: true`). If hash differs: 422 `IDEMPOTENCY_KEY_REUSED`. 2. Begin transaction (isolation READ COMMITTED with row locks, or SERIALIZABLE for stock rows). 3. Lock cart row. If `cart.version !== cartVersion`: 409 `CART_CHANGED`. 4. Load quote. If expired (> 10 min) or not owned: 422 `QUOTE_EXPIRED`. 5. For each line: `reserveStock` (F-19) with conditional update. Any failure: rollback, 422 `INSUFFICIENT_STOCK` with item list. 6. Insert `Order` (status `awaiting_payment` if telebirr, `placed` if cod), `OrderItem` snapshots, `OrderStatusHistory` row. Set `responseDeadlineAt` for cod/placed = now + merchant window (from ConfigVersion). For telebirr, the deadline starts when paid. 7. Insert `Payment` (`pending`, `expiresAt = now + payment window`). 8. Clear the cart lines. 9. Store `IdempotencyKey` with response body. 10. Commit. 11. After commit (outside transaction): enqueue merchant notification (cod) or payment initiation job (telebirr). Payment initiation is a job so the order is never lost if the provider is slow. |
+| Steps | 1. Idempotency check: find `IdempotencyKey(userId, key)`. If exists and `requestHash` equals: return stored response (`replayed: true`). If hash differs: 422 `IDEMPOTENCY_KEY_REUSED`. 2. Begin transaction (isolation READ COMMITTED with row locks, or SERIALIZABLE for stock rows). 3. Lock cart row. If `cart.version !== cartVersion`: 409 `CART_CHANGED`. 4. Load quote. If expired (> 10 min) or not owned: 422 `QUOTE_EXPIRED`. 5. For each line: `reserveStock` (F-19) with conditional update. Any failure: rollback, 422 `INSUFFICIENT_STOCK` with item list. 5a. Promo: insert `PromoRedemption` (unique per order; per-user limit checked with a row lock on `PromoCode`). 6. Insert `Order` (status `awaiting_payment` if telebirr, `placed` if cod), `OrderItem` snapshots, `OrderStatusHistory` row. Set `responseDeadlineAt` for cod/placed = now + merchant window (from ConfigVersion). For telebirr, the deadline starts when paid. 7. Insert `Payment` (`pending`, `expiresAt = now + payment window`). 8. Clear the cart lines. 9. Store `IdempotencyKey` with response body. 10. Commit. 11. After commit (outside transaction): COD — enqueue merchant notification. Telebirr — call the provider directly with a 10 s timeout (D-36). Success: save `providerRef`, return `checkoutUrl`. Failure or timeout: return the order with `checkoutUrl = null` and `startError`; the app retries with `POST /payments/:id/start`. The order is never lost, and the payment-expiry job cancels it and releases stock if it is never paid. |
 | Side effects | Rows: Order, OrderItem, OrderStatusHistory, Payment, IdempotencyKey, cart changes. Stock reservation. Jobs. |
-| Throws | 409 `CART_CHANGED`, `OUT_OF_STOCK`; 422 `QUOTE_EXPIRED`, `INSUFFICIENT_STOCK`, `IDEMPOTENCY_KEY_REUSED`; 423 `ACCOUNT_RESTRICTED`; 429 `ORDER_RATE_LIMIT` (checked before the transaction). |
+| Throws | 409 `CART_CHANGED`, `ITEM_UNAVAILABLE`; 422 `QUOTE_EXPIRED`, `INSUFFICIENT_STOCK`, `IDEMPOTENCY_KEY_REUSED`; 423 `ACCOUNT_RESTRICTED`; 429 `ORDER_RATE_LIMIT` (checked before the transaction). |
 | Edge cases | Double tap with the same key: second call waits on the first via the unique key insert; then returns stored response. Network drops after commit, before the client sees the reply: client retries with same key and gets the same order. Two customers buy last unit: row lock on listing; second gets `INSUFFICIENT_STOCK`. Quote used after cart changed: `CART_CHANGED`. |
 | Test file | tests/services/order.service.test.ts |
 
-Decision reminder (D-5): stock is reserved at creation so two buyers cannot pay for the same unit.
+Decision reminder (D-5, D-37): stock is reserved at creation so two buyers cannot pay for the same unit, and it leaves the count only when the payment is confirmed.
 
 ---
 
-## F-19 reserveStock, releaseStock, consumeStock
+## F-19 reserveStock, releaseStock, consumeStock, restockStock
 
 | Field | Detail |
 |---|---|
-| Signatures | `reserveStock(tx, target: { listingId; variantId? }, qty: number, now): Promise<void>` · `releaseStock(tx, target, qty, now): Promise<void>` · `consumeStock(tx, target, qty, now): Promise<void>` |
-| Purpose | Move stock between available, reserved and sold (doc 4, 4.2.5). |
-| reserveStock | `UPDATE Listing SET reservedQuantity = reservedQuantity + qty, version = version + 1 WHERE id = ? AND status = 'live' AND quantity - reservedQuantity >= qty`. If 0 rows: throw `INSUFFICIENT_STOCK` (or `ITEM_UNAVAILABLE` if not live). Same for variant if present. |
+| Signatures | `reserveStock(tx, line: StockLine, now)` · `releaseStock(tx, line, now)` · `consumeStock(tx, line, now)` · `restockStock(tx, line, kind: "restock" \| "return_restock", now, returnId?)`, where `StockLine = { orderItemId; listingId; variantId?; qty }`. All return `Promise<{ applied: boolean }>`. |
+| Purpose | Move stock between available, reserved and sold (doc 4, 4.2.5). **Decision D-37: stock leaves the count when the payment is confirmed.** |
+| When each runs | `reserveStock`: order placed (F-18). `consumeStock`: Telebirr payment confirmed (F-23); COD cash recorded by the rider (F-28) or the merchant at pickup (F-50). `releaseStock`: cancel, reject, timeout, failed payment or failed delivery **before** payment. `restockStock("restock")`: cancel, reject, timeout or failed delivery **after** payment (Telebirr), in the same transaction as the refund. `restockStock("return_restock")`: return received and accepted (F-32). |
+| Idempotency (all four) | Step 1 in every function: `INSERT INTO StockMovement (orderItemId, kind, …) ON CONFLICT DO NOTHING`. If no row was inserted, return `{ applied: false }` and change nothing: the move was already made by an earlier call (double tap, duplicate callback, offline replay, job re-run). Step 2 runs only when the row was inserted. Both steps are in the caller's transaction, so a crash undoes both. Order checks: `consume` or `release` needs an earlier `reserve`; `consume` and `release` never both happen for one line; `restock` needs an earlier `consume`. A wrong order is a bug: it is logged and alerted as `STOCK_SEQUENCE_ERROR`, and the client gets 500 `INTERNAL_ERROR`. |
+| reserveStock | `UPDATE Listing SET reservedQuantity = reservedQuantity + qty, version = version + 1 WHERE id = ? AND status = 'live' AND quantity - reservedQuantity >= qty`. If 0 rows: throw `INSUFFICIENT_STOCK` (or `ITEM_UNAVAILABLE` if not live); the transaction rolls back, so the movement row is gone too. Same for variant if present. |
 | releaseStock | `reservedQuantity = reservedQuantity - qty WHERE reservedQuantity >= qty`. If 0 rows, log an error and throw (should never happen; indicates a bug). |
-| consumeStock | On completion: `quantity = quantity - qty, reservedQuantity = reservedQuantity - qty WHERE reservedQuantity >= qty AND quantity >= qty`. |
-| Rules | Always inside the caller's transaction. Never `SELECT` then `UPDATE` (race). Conditional update only. |
-| Side effects | Listing version increments. Low-stock check after update (FR-093): if `quantity - reservedQuantity <= lowStockThreshold`, enqueue alert once per day. |
-| Throws | 422 `INSUFFICIENT_STOCK`; 409 `ITEM_UNAVAILABLE`. |
+| consumeStock | `quantity = quantity - qty, reservedQuantity = reservedQuantity - qty WHERE reservedQuantity >= qty AND quantity >= qty`. Works even if the listing was hidden or archived after the order (the reservation holds the unit). |
+| restockStock | `quantity = quantity + qty` (no change to `reservedQuantity`). For an archived listing, the stock is added but the listing stays archived; the merchant decides. |
+| Rules | Always inside the caller's transaction. Never `SELECT` then `UPDATE` (race). Conditional update only. **Variants:** a listing with variants keeps stock on the variant rows only; `Listing.quantity` is then the sum, updated in the same statement batch. Never reserve on both. |
+| Side effects | Listing version increments. Low-stock check after update (FR-093): if `quantity - reservedQuantity <= lowStockThreshold`, enqueue alert once per day (job `dedupeKey` = `low_stock:<listingId>:<date>`). |
+| Throws | 422 `INSUFFICIENT_STOCK`; 409 `ITEM_UNAVAILABLE`; 500 `INTERNAL_ERROR` (logged as `STOCK_SEQUENCE_ERROR`, a bug). |
 | Test file | tests/services/stock.service.test.ts |
 
 ---
@@ -377,12 +387,12 @@ Decision reminder (D-5): stock is reserved at creation so two buyers cannot pay 
 | Purpose | Merchant decision on an order. |
 | Use case | UC-07. FR-149, FR-152, FR-094, FR-200. SC-26, SC-27. |
 | acceptOrder steps | 1. Check actor is owner or staff of `shopId`. 2. Transaction. 3. Load order with `FOR UPDATE`. 4. If status not `placed`: 409 `INVALID_STATE`. 5. If `now > responseDeadlineAt`: 409 `RESPONSE_WINDOW_CLOSED`. 6. If version mismatch: 409 `CHANGED_BY_OTHER`. 7. Stock already reserved at placement (F-18), so no new reserve. Update status to `accepted`, `acceptedAt = now`, version + 1. 8. Insert status history. 9. Commit. 10. Enqueue buyer notification (FR-200). |
-| rejectOrder steps | Same checks. Reason required from enum; `other` needs note ≥ 10 chars. Status to `rejected`. `releaseStock` for each item. Payment: if paid, create refund (F-37) with reason `merchant_rejected`. Notify buyer. Count rejection for acceptance rate (FR-157). |
-| Throws | 403 `FORBIDDEN`; 404 `NOT_FOUND`; 409 `INVALID_STATE`, `RESPONSE_WINDOW_CLOSED`, `CHANGED_BY_OTHER`; 400 `VALIDATION_FAILED`. |
+| rejectOrder steps | Same checks. Reason required from enum (missing: 422 `REASON_REQUIRED`); `other` needs note ≥ 10 chars. Status to `rejected`. Stock: not paid → `releaseStock`; paid (Telebirr) → `restockStock("restock")`, in the same transaction as the refund (F-37, reason `merchant_rejected`). Notify buyer. Count rejection for acceptance rate (FR-157). |
+| Throws | 404 `NOT_FOUND` (also when the order belongs to another shop: no `FORBIDDEN`, so existence is hidden); 409 `INVALID_STATE`, `RESPONSE_WINDOW_CLOSED`, `CHANGED_BY_OTHER`; 422 `REASON_REQUIRED`; 400 `VALIDATION_FAILED`. |
 | Edge cases | Accept at the exact deadline: `now > deadline` is strict, so exactly at deadline is allowed. Timeout job and accept run at the same time: row lock; whichever commits first wins, the other sees the new state. |
 | Test file | tests/services/order-acceptance.service.test.ts |
 
-Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so accept does not change stock. SRS FR-094 says stock is decremented on accept. This pack changes that wording. The SRS must be updated to match before build.
+Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so accept does not change stock. SRS FR-094 was updated in SRS v0.2 to match.
 
 ---
 
@@ -393,8 +403,8 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 | Signature | `cancelOrder(input: { orderId; actorId; actorRole: "customer" \| "admin" \| "system"; reason: CancelReason; note? }, deps, now): Promise<Order>` |
 | Purpose | Cancel before or after acceptance by the right actor. |
 | Use case | UC-06. FR-138, FR-139. SC-28. |
-| Rules | Customer, status `placed` or `awaiting_payment`: allowed, no fee. Customer, status `accepted`: not allowed here; support handles it (409 `INVALID_STATE` with message "Contact support to cancel an accepted order"). Admin: from `placed`, `accepted`, `rider_assigned` with reason; fee rule from config (FR-139). System: timeouts and payment failure. |
-| Steps | Transaction with `FOR UPDATE`. Update status `cancelled`, `cancelledAt`, `cancelReason`. `releaseStock`. If paid: create refund. If rider assigned: cancel delivery and notify Ops (FR-176). Status history. Notify buyer and merchant. |
+| Rules | Customer, status `placed` or `awaiting_payment`: allowed, no fee. Customer, status `accepted`: not allowed here; support handles it (409 `INVALID_STATE` with message "Contact support to cancel an accepted order"). Admin: from `placed`, `accepted`, `rider_assigned`, `ready_for_pickup` with reason; fee rule from config (FR-139). Allowed moves are the ones in doc 4 §4.4 only (`canTransition`, F-24). System: timeouts and payment failure. |
+| Steps | Transaction with `FOR UPDATE`. Update status `cancelled`, `cancelledAt`, `cancelReason`. Not paid → `releaseStock`. Paid → `restockStock("restock")` and create refund, same transaction. If rider assigned: cancel delivery and notify Ops (FR-176). Status history. Notify buyer and merchant. |
 | Throws | 403 `FORBIDDEN`; 409 `INVALID_STATE`, `CHANGED_BY_OTHER`. |
 | Edge cases | Customer cancels while merchant accepts (SC-28): row lock; the first commit wins, the loser gets `INVALID_STATE` with the current status. |
 | Test file | tests/services/order.service.test.ts |
@@ -421,10 +431,10 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 |---|---|
 | Signature | `handleTelebirrCallback(rawBody: Buffer, headers: Record<string, string>, deps, now): Promise<{ status: "processed" \| "duplicate" \| "ignored" }>` |
 | Purpose | Process a payment result from Telebirr safely (NFR-26, FR-135, SC-24, SC-25). |
-| Steps | 1. `verifyRawSignature(rawBody, headers)` (F-45). Fail: 401 `INVALID_SIGNATURE`. No logging of body. 2. Parse JSON after verify. 3. Check `timestamp` within ±5 minutes of `now`. Else 401 `REPLAY_SUSPECTED`. 4. Insert `PaymentEvent(provider, providerEventId)` with `ON CONFLICT DO NOTHING`. If nothing inserted: return `duplicate`. 5. Load payment by `providerRef`. If none: record event as ignored, return `ignored`. 6. Transaction with `FOR UPDATE` on payment and order. 7. If result success and payment `pending`: set `paid`, `paidAt`. If order `awaiting_payment`: set `placed`, set `responseDeadlineAt`, enqueue merchant notification. 8. If result success and order already `cancelled` (late payment, SC-25): set payment `paid`, create automatic refund (F-37) with reason `late_payment`. 9. If result failed and payment pending: set `failed`. If order `awaiting_payment`: cancel order with `payment_failed`, release stock. 10. Mark `PaymentEvent.processedAt`. Commit. |
+| Steps | 1. `verifyRawSignature(rawBody, headers)` (F-45). Fail: 401 `INVALID_SIGNATURE`. No logging of body. 2. Parse JSON after verify. 3. Do **not** reject old timestamps: providers retry for hours with the first timestamp. Log it only. Signature plus unique event id stop replay. 4. Begin transaction. Insert `PaymentEvent(provider, providerEventId)` with `ON CONFLICT DO NOTHING`, then `SELECT … FOR UPDATE`. If the row exists and `processedAt` is set: commit, return `duplicate`. If it exists but is not processed (an earlier attempt crashed): continue. 5. Load payment by `providerRef`. If none: mark event ignored, return `ignored`. 5a. Confirm the result with the provider's status query API before acting (do not trust the callback body alone). 6. Lock payment and order (`FOR UPDATE`). 7. If result success and payment `pending` (conditional update `WHERE status = 'pending'`, so the callback and the re-check job cannot both apply it): set `paid`, `paidAt`, `providerFeeSantim`. `consumeStock` for every order line (D-37). Ledger group `payment_paid:<paymentId>`: debit `provider_clearing`, credit `customer_receivable`; debit `payment_fee_expense`, credit `provider_clearing` for the fee (Meda Garage pays it, D-6). If order `awaiting_payment`: set `placed`, set `responseDeadlineAt`, enqueue merchant notification (job `dedupeKey` = `new_order:<orderId>`). 8. If result success and order already `cancelled` (late payment, SC-25): set payment `paid`, create automatic refund (F-37) with reason `late_payment`. No stock change (the reservation was already released). 9. If result failed and payment pending: set `failed`. If order `awaiting_payment`: cancel order with `payment_failed`, `releaseStock`. 10. Mark `PaymentEvent.processedAt`. Commit (same transaction as step 4). 11. On error: `attempts + 1` on the event; after 5 failed attempts, create a dead-letter record and alert Finance (NFR-62). |
 | Side effects | Payment, order, stock release, refund, notification jobs, event row. |
-| Throws | 401 `INVALID_SIGNATURE`, `REPLAY_SUSPECTED`. Other errors return 500 to provider so it retries, but the event row is only marked processed inside the same transaction. |
-| Edge cases | Same event delivered twice in parallel: unique insert, one wins. Event arrives before order row is committed: impossible because payment is created in the same transaction as the order, and the provider callback needs the provider reference, which is saved after the provider call. If the provider reference save fails after the provider call: the payment recheck job (F-22 family) finds it by our reference. |
+| Throws | 401 `INVALID_SIGNATURE`. Other errors return 500 to provider so it retries, but the event row is only marked processed inside the same transaction. |
+| Edge cases | Same event delivered twice in parallel: the row lock makes the second wait, then it sees `processedAt` and returns `duplicate`. Event arrives before order row is committed: impossible because payment is created in the same transaction as the order, and the provider callback needs the provider reference, which is saved after the provider call. If the provider reference save fails after the provider call: the payment recheck job (F-22 family) finds it by our reference. |
 | Test file | tests/webhooks/telebirr.webhook.test.ts |
 
 ---
@@ -447,12 +457,12 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 | Field | Detail |
 |---|---|
 | Signatures | `createDeliveryOffers(orderId, deps, now): Promise<{ offeredTo: string[] }>` · `acceptDeliveryOffer(offerId, riderId, deps, now): Promise<Delivery>` |
-| Purpose | Offer a job to nearby online riders, and let one win (FR-162, FR-163, SC-29). |
+| Purpose | Offer a job to online riders in the zone, and let one win (FR-162, FR-163, SC-29). |
 | Use case | UC-08. |
-| createDeliveryOffers steps | 1. Load order (status `accepted`) and pickup point. 2. Find online riders with no current job and status active, within the zone, nearest first. Limit 5 per round. 3. Create one `DeliveryOffer` per rider (`expiresAt = now + 2 min`). 4. Enqueue push per rider. 5. If no riders: schedule a retry after 60 s. After 5 min with no rider: escalate to Ops (FR-175). |
-| acceptDeliveryOffer steps | 1. Transaction. 2. Lock offer, check `status = sent` and `expiresAt > now`. Else 410 `OFFER_EXPIRED`. 3. Lock rider row. Check rider active, online, `currentDeliveryId` null, cash under limit (F-29). 4. Create `Delivery` if none (unique on `orderId`), set `riderId`, `status = assigned`. 5. Set rider `currentDeliveryId` (unique, DB-01). 6. Mark this offer accepted. Mark other offers for this order `withdrawn` and push "already taken" to riders who tapped. 7. Set order status `rider_assigned`. 8. Commit. 9. Notify merchant and buyer. |
+| createDeliveryOffers steps | 0. The `Delivery` row is created when the merchant accepts (status `offered`, `riderId` null), not here. 1. Load order (status `accepted`) and pickup point. 2. Find online riders with no current job and status active, within the zone. P1 has **no nearest-first ranking** (that is P2 FR-276, D-43): offer to all of them (limit 20 per round, oldest last job first), or Ops picks one rider by hand. 3. Create one `DeliveryOffer` per rider (`expiresAt = now + 2 min`). 4. Enqueue push per rider. 5. If no riders: schedule a retry after 60 s. After 5 min with no rider: escalate to Ops (FR-175). |
+| acceptDeliveryOffer steps | 1. Transaction. 2. Lock offer, check `status = sent` and `expiresAt > now`. Else 410 `OFFER_EXPIRED`. 3. Lock rider row. Check rider active, online, `currentDeliveryId` null, cash under limit (F-29). 4. `UPDATE Delivery SET riderId = ?, status = 'assigned' WHERE orderId = ? AND riderId IS NULL`. 0 rows: 409 `ALREADY_TAKEN`. 5. Set rider `currentDeliveryId` (unique, DB-01). 6. Mark this offer accepted. Mark other offers for this order `withdrawn` and push "already taken" to riders who tapped. 7. Set order status `rider_assigned`. 8. Commit. 9. Notify merchant and buyer. 10. Issue the delivery code (F-49). |
 | Throws | 403 `CASH_LIMIT_REACHED`; 409 `ALREADY_TAKEN` (unique constraint or order not accepted); 410 `OFFER_EXPIRED`; 409 `INVALID_STATE`. |
-| Edge cases | Two riders accept at the same second: DB-02 unique on order makes one win. Rider accepts an offer after it was withdrawn: `status = withdrawn` → 409 `ALREADY_TAKEN`. |
+| Edge cases | Two riders accept at the same second: the `WHERE riderId IS NULL` update makes one win. Rider accepts an offer after it was withdrawn: `status = withdrawn` → 409 `ALREADY_TAKEN`. |
 | Test file | tests/services/delivery.service.test.ts |
 
 ---
@@ -475,8 +485,8 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 |---|---|
 | Signature | `confirmDeliveryCode(input: { deliveryId; riderId; code: string; clientEventId }, deps, now): Promise<Delivery>` |
 | Purpose | Mark delivered only if the buyer's 4-digit code is right (FR-167, SC-31). |
-| Steps | 1. Transaction with lock on `DeliveryCode` and `Delivery`. 2. If `lockedAt` set: 423 `DELIVERY_CODE_LOCKED`. 3. If delivery not `arrived_buyer`: 409 `INVALID_STEP`. 4. Compare: `timingSafeEqual(hash(code), codeHash)`. 5. Wrong: `attempts + 1`. If 5: `lockedAt = now`, alert Ops, notify rider "Call operations". Commit. Throw 401 `INVALID_CODE` with attempts left in `details`. 6. Right: `attempts = 0`. Delivery `delivered`, `deliveredAt = now`. Order `delivered`. Insert `DeliveryEvent`. If COD: rider must now submit cash (F-28). Commit. 7. Notify buyer and merchant. Enqueue completion job after return window. |
-| Security | The code is never returned in any response, never logged, never sent to merchant or rider (FR-167, FR-204). Code is generated when the rider is assigned, hashed, and shown only in the buyer's order screen. |
+| Steps | 1. Transaction with lock on `DeliveryCode` and `Delivery`. 2. If `lockedAt` set: 423 `DELIVERY_CODE_LOCKED`. 3. If delivery not `arrived_buyer`: 409 `INVALID_STEP`. 4. Compare: `timingSafeEqual(hash(code), codeHash)`. 5. Wrong: `attempts + 1`. If 5: `lockedAt = now`, alert Ops, notify rider "Call operations". Commit. Throw 401 `INVALID_CODE` with attempts left in `details`. 6. Right: `attempts = 0`. Delivery `delivered`, `deliveredAt = now`. Order `delivered`. Insert `DeliveryEvent`. No stock change here: Telebirr stock left at payment; COD stock leaves when the cash is recorded (F-28). If COD: rider must now submit cash (F-28). Commit. 7. Notify buyer and merchant. Enqueue `order_complete` job at `deliveredAt + return window` (F-48). |
+| Security | The code is never returned in any rider or merchant response, never logged, never sent to merchant or rider (FR-167, FR-204). It is stored twice: `codeHash` (to check) and `codeEncrypted` (so the buyer can see it again, FR-288). Made by F-49. |
 | Throws | 401 `INVALID_CODE`; 409 `INVALID_STEP`; 423 `DELIVERY_CODE_LOCKED`. |
 | Edge cases | Buyer changed phone? Code is per delivery, not per phone. Two attempts at the same time: lock makes them run one after the other. Ops unlock: `unlock-code` resets `attempts` and `lockedAt` and writes AuditLog. |
 | Test file | tests/services/delivery-code.service.test.ts |
@@ -489,7 +499,7 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 |---|---|
 | Signature | `recordCashCollected(input: { deliveryId; riderId; collectedSantim: number; reason?: string }, deps, now): Promise<CashEntry>` |
 | Purpose | Record COD money from the buyer (FR-169, FR-170). |
-| Steps | 1. Transaction. Load delivery, must be `delivered` and owned by rider. 2. Load order total (`grandTotalSantim`). 3. If `collectedSantim !== grandTotalSantim` and `reason` empty: 422 `REASON_REQUIRED`. 4. Insert `CashEntry` with expected and collected, `discrepancyReason`. 5. Ledger: debit `rider_cash_held`, credit `customer_receivable` for collected amount; if discrepancy, debit or credit `correction` line with reason. Must balance (DB-12). 6. Mark payment `paid` (COD). 7. Update rider cash held total. 8. If mismatch: alert Finance. 9. Commit. |
+| Steps | 1. Transaction. Load delivery, must be `delivered` and owned by rider. 2. Load order total (`grandTotalSantim`). 3. If `collectedSantim !== grandTotalSantim` and `reason` empty: 422 `REASON_REQUIRED`. 4. Insert `CashEntry` with expected and collected, `discrepancyReason`. 5. Ledger: debit `rider_cash_held` for the collected amount, credit `customer_receivable` for the expected amount; any difference goes to the `cash_discrepancy` account with the reason (not a generic correction line). Must balance (DB-12). 6. Mark payment `paid` (COD). 6a. `consumeStock` for every order line (D-37: COD payment = cash recorded). 7. Update rider cash held total. 8. If mismatch: alert Finance. 9. Commit. |
 | Throws | 403 `FORBIDDEN`; 409 `INVALID_STATE` (not delivered); 422 `REASON_REQUIRED`, `VALIDATION_FAILED` (negative amount). |
 | Edge cases | Rider submits twice: second call returns 409 `INVALID_STATE` because `CashEntry` exists (unique per order). |
 | Test file | tests/services/cash.service.test.ts |
@@ -502,7 +512,7 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 |---|---|
 | Signature | `enforceRiderCashLimit(riderId: string, deps): Promise<{ heldSantim: number; limitSantim: number; allowed: boolean }>` |
 | Purpose | Stop a rider from taking new COD jobs when cash held is over the limit (FR-171, SC-34). |
-| Rule | `heldSantim = sum(CashEntry.collectedSantim for rider where not deposited) − sum(CashDeposit.amountSantim)`. `allowed = heldSantim + nextOrderCodAmount <= limit` for COD orders. Non-COD orders: always allowed. |
+| Rule | `heldSantim = sum(all CashEntry.collectedSantim for the rider) − sum(all confirmed CashDeposit.amountSantim for the rider)`. Do not filter entries by "not deposited" and also subtract deposits; that counts deposits twice (doc 10). `allowed = heldSantim + nextOrderCodAmount <= limit` for COD orders. Non-COD orders: always allowed. |
 | Used by | acceptDeliveryOffer (F-25). |
 | Test file | tests/services/cash.service.test.ts |
 
@@ -526,7 +536,7 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 |---|---|
 | Signature | `createReturn(input: { orderId; customerId; reason: ReturnReason; photoUploadIds: string[]; idempotencyKey }, deps, now): Promise<Return>` |
 | Purpose | Start a return inside the window (FR-183, FR-184). |
-| Rules | Order status `delivered` or `completed`. `now <= deliveredAt + returnWindow` (from ConfigVersion, default 24 h). Category `isReturnable = true` for all items (FR-184). Photos 1 to 5, owned by customer, `ready`. No existing return for the order (DB unique). |
+| Rules | Order status `delivered` only (D-38; a `completed` order is past the window). `now <= deliveredAt + returnWindow` (from ConfigVersion, default 24 h). Category `isReturnable = true` for all items (FR-184). Photos 1 to 5, owned by customer, `ready`. No existing return for the order (DB unique). |
 | Steps | Transaction. Insert `Return` with `windowEndsAt`. Link photos (`referencedCount + 1`). Status history. Notify merchant (12 h response clock starts). Order status `return_requested`. |
 | Throws | 422 `RETURN_WINDOW_CLOSED`; 422 `NOT_RETURNABLE`; 409 `CONFLICT` (already has return). |
 | Edge cases | Return opened on the last second of the window: allowed. Photos uploaded but not ready: 422 `UPLOAD_NOT_READY`. |
@@ -541,7 +551,7 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 | Signature | `decideReturn(input: { returnId; adminId; decision: "refund" \| "exchange" \| "reject"; reason: string; amountSantim?: number }, deps, now): Promise<ReturnDecision>` |
 | Purpose | Admin decides a return (FR-186, FR-188, FR-189). |
 | Rules | `reason` required, ≥ 10 characters. Status must be `admin_review`. `refund` amount computed by F-33 unless admin override with reason and four-eyes above limit. |
-| Steps | Transaction. Insert `ReturnDecision`. Refund: create refund (F-37) for computed amount to original payment method (COD: to Telebirr number from customer, FR-189). Exchange: create a new order flow (out of P1 scope, mark as manual). Reject: close return. Adjust merchant ledger (`return_adjustment`) and payout draft. Status history. Notify both sides with reason (FR-186). Audit log. |
+| Steps | Transaction. Insert `ReturnDecision`. Refund: create refund (F-37) for computed amount to original payment method (COD: to Telebirr number from customer, FR-189). Exchange: create a new order flow (out of P1 scope, mark as manual). Reject: close return. When the merchant confirms the part is back (`POST /shop-returns/:id/received`) and the return is accepted: `restockStock("return_restock", returnId)` for each returned line (idempotent per return and line). Adjust merchant ledger (`return_adjustment`) and payout draft. Status history. Notify both sides with reason (FR-186). Audit log. |
 | Throws | 403 `FORBIDDEN` (not admin); 409 `INVALID_STATE`; 422 `REASON_REQUIRED`; 403 `FOUR_EYES_REQUIRED`. |
 | Edge cases | Decision after 2 disputes: blocked; a dispute has one second decision that is final (FR-190). |
 | Test file | tests/services/return-decision.service.test.ts |
@@ -554,9 +564,9 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 |---|---|
 | Signature | `computeRefundAmount(input: { returnedItems: { lineTotalSantim: number }[]; deliveryFeeSantim: number; reason: ReturnReason; faultOf: "merchant" \| "customer" \| "delivery" \| "unknown" }): number` |
 | Purpose | Refund per policy (FR-188). |
-| Rules | Default: refund items total. Delivery fee refunded only if fault is merchant or delivery (decision D-25, pending legal and product). Customer-fault returns: items total minus restocking fee from config (default 0, decision pending). Never refund more than paid (DB-13). |
+| Rules | Default: refund items total. Delivery fee refunded only if fault is merchant or delivery (D-25). Customer-fault returns: items total minus restocking fee from config (default 0, decision pending). Never refund more than paid (DB-13). |
 | Throws | `RangeError` for negatives. |
-| Test file | packages/money/tests/refund.test.ts |
+| Test file | tests/money/refund.test.ts |
 
 ---
 
@@ -565,9 +575,9 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 | Field | Detail |
 |---|---|
 | Signature | `submitReview(input: { orderId; authorId; direction: "customer_to_shop" \| "customer_to_rider" \| "shop_to_customer"; rating: number; comment?: string }, deps, now): Promise<Review>` |
-| Purpose | Rate after a completed order (FR-192, FR-193, FR-196). |
-| Rules | Order status `completed`. Author is the buyer or merchant owner or staff for that direction. Rating integer 1 to 5. Comment ≤ 500 characters, trimmed. One per direction (DB unique). Editable within 24 h (`editableUntil`). If comment has a phone number, link or listed bad word: `status = held`, not public. |
-| Throws | 403 `NOT_OWNER`; 409 `INVALID_STATE` (not completed); 409 `CONFLICT` (already reviewed); 400 `VALIDATION_FAILED`. |
+| Purpose | Rate after delivery (FR-192, FR-193, FR-196). |
+| Rules | Order status `delivered` or `completed` (D-38). Author is the buyer or merchant owner or staff for that direction. Rating integer 1 to 5. Comment ≤ 500 characters, trimmed. One per direction (DB unique). Editable within 24 h (`editableUntil`). If comment has a phone number, link or listed bad word: `status = held`, not public. |
+| Throws | 404 `NOT_FOUND` (not the author's order; `NOT_OWNER` is deprecated); 409 `INVALID_STATE` (not delivered yet); 409 `CONFLICT` (already reviewed); 400 `VALIDATION_FAILED`. |
 | Side effects | Updates shop or rider `ratingAvg`, `ratingCount` (only published reviews count). |
 | Test file | tests/services/review.service.test.ts |
 
@@ -579,7 +589,7 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 |---|---|
 | Signature | `buildPayoutBatch(input: { periodFrom: Date; periodTo: Date; createdById: string }, deps, now): Promise<PayoutBatch>` |
 | Purpose | Weekly list of what each merchant is owed (FR-143, FR-226). |
-| Steps | 1. Find completed orders with `completedAt` in period and not already in a batch. 2. Per shop: gross = sum of order items totals (after discount). Commission = computeCommission(gross, shop.commissionBps). Returns adjustment = sum of `return_adjustment` ledger lines in period (negative). Net = gross − commission + adjustment. 3. Net below minimum payout (config): carry to next batch (min amount decision D-26). 4. Net negative: create receivable (no payout). 5. Insert `PayoutBatch` (`pending_approval` if total above four-eyes limit, else `approved` after review). 6. Insert `Payout` per shop. Ledger lines for commission and payout (balanced). 7. Commit. |
+| Steps | 1. Find completed orders with `completedAt` in period and not already in a batch. 2. Per shop: gross = sum of order items totals (after discount). Commission = computeCommission(gross, shop.commissionBps). Returns adjustment = sum of `return_adjustment` ledger lines in period (negative). Net = gross − commission + adjustment. 3. Net positive but below the minimum payout (config `payout.minimumSantim`, D-26): `Payout.status = carried_forward`, `belowMinimumSantim = net`, `netSantim = 0`; not exported. The next batch adds it to that shop's gross. Notify the merchant by push and SMS: "ETB X will be paid with your next payout" (FR-291, dedupe `payout_carried:<payoutId>`). 4. Net negative: create receivable (no payout). 5. Insert `PayoutBatch` (`pending_approval` if total above four-eyes limit, else `approved` after review). 6. Insert `Payout` per shop. Ledger lines for commission and payout (balanced). 7. Commit. |
 | Throws | No error. An empty batch is returned when nothing is due. 409 `PERIOD_ALREADY_BATCHED`. |
 | Edge cases | Order completed after batch built: next batch. Shop suspended: payout held (SC-43). Payout account in hold (FR-080): status `hold`, batch includes but export skips. |
 | Test file | tests/services/payout.service.test.ts |
@@ -630,7 +640,7 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 | Signatures | `requestAccountDeletion(userId, deps, now): Promise<DataRequest>` · `runDeletionJob(requestId, deps, now): Promise<DataRequest>` |
 | Purpose | 14-day grace, then erase or anonymise within 30 days (FR-045 to FR-047, NFR-38). |
 | requestAccountDeletion | Check blockers first (`DataRequest.blockers`): unpaid payouts, cash owed, open disputes, active deliveries. If any: status `blocked`, return list. Else set `deletionRequestedAt = now`, `deletionDueAt = now + 14 days`, status `pending_deletion`, revoke all sessions except current. |
-| Sign-in during grace | Cancels request: status `cancelled`, user `active`. Done in F-07 when user is `pending_deletion`. |
+| Sign-in during grace | Cancels request: `DataRequest.status = cancelled`, user `active`. Done in F-07 step 5a, only after a correct password or OTP. |
 | runDeletionJob | After grace: re-check blockers. If blocked: stay blocked, notify user. If `legalHold`: stop. Else transaction: anonymise `User` (name to "Deleted user", phone and email to tombstone values, `status = deleted`), delete avatar and addresses and vehicles, keep orders and payments with de-identified snapshots, revoke sessions, write AuditLog. Keep the user id. |
 | Throws | 409 `CONFLICT` if already deleted. |
 | Edge cases | Phone number reused by another person after purge: allowed only after tombstone. Order snapshots keep the buyer first name only if the law allows (confirm, SRS open question 11). |
@@ -644,7 +654,7 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 |---|---|
 | Signature | `bulkImportListings(input: { shopId; actorId; file: UploadRef }, deps, now): Promise<ImportJob>` (runs as a job) |
 | Purpose | Import up to 2,000 rows safely and idempotently (FR-088, FR-089, NFR-05, SC-12, SC-13). |
-| Steps | 1. Check file type by magic bytes and size (≤ 10 MB). 2. Parse CSV or XLSX streaming. 3. Max 2,000 data rows. More: reject with 422 `IMPORT_TOO_LARGE`. 4. Validate each row: required columns, price (> 0, ≤ 9,999,999 ETB), quantity (≥ 0), condition enum, discount 0 to 90, vehicle fitment format. Collect errors with row numbers. 5. Valid rows in batches of 100 in transactions. Upsert by (shopId, partNumber or name+brand, condition): existing → update price, quantity, discount (version + 1, history row). New → create listing as `draft` (or `live` per shop setting). 6. Build error report CSV: original columns + `error` column. Store as Upload. 7. Job status `succeeded` with counts: created, updated, failed. Partial success is normal. |
+| Steps | 1. Check file type by magic bytes and size (≤ 10 MB). 2. Parse CSV or XLSX streaming. 3. Max 2,000 data rows. More: reject with 422 `IMPORT_TOO_LARGE`. 4. Validate each row: required columns, price (> 0, ≤ 9,999,999 ETB), quantity (≥ 0), condition enum, discount 0 to 90, vehicle fitment format. Collect errors with row numbers. 5. Valid rows in batches of 100 in transactions. First match the catalog `Part`: by (brand, partNumber), else by (brand, normalised name). No match: create a new `Part` in `draft` for moderation. Then upsert the listing by (shopId, partId, condition): existing → update price, quantity, discount (version + 1, history row). New → create listing as `draft` (or `live` per shop setting, but never `live` on a `draft` part). 6. Build error report CSV: original columns + `error` column. Store as Upload. 7. Job status `succeeded` with counts: created, updated, failed. Partial success is normal. |
 | Rules | Re-upload same file: same result, no duplicates (idempotent). Each row independent. A bad row never blocks good rows. Progress updated every 100 rows (NFR-05). |
 | Throws | 422 `INVALID_FILE_TYPE`, `IMPORT_TOO_LARGE`, `EMPTY_FILE`; 400 `MISSING_COLUMNS`. |
 | Test file | tests/services/import.service.test.ts |
@@ -707,9 +717,9 @@ Note: the 14 and 21 day values come from config (FR-095 says configurable).
 
 | Field | Detail |
 |---|---|
-| Signature | `verifyRawSignature(rawBody: Buffer, headers: Record<string, string>, secret: string): boolean` |
+| Signature | `verifyRawSignature(rawBody: Buffer, headers: Record<string, string>, key: { kind: "rsa"; publicKeyPem: string } \| { kind: "hmac"; secret: string }): boolean` |
 | Purpose | Verify provider signature over exact bytes (NFR-26). |
-| Rules | Use HMAC-SHA256 over `rawBody` (exact bytes). Compare with `timingSafeEqual`. Signature header name and format: confirm with the Telebirr integration spec before coding (open item D-27). Missing header, wrong length or non-hex: false, never throws. The route must use a raw body parser; the JSON parser is never run first on this route. |
+| Rules | Use the algorithm in the Telebirr spec (D-27). Assumed: RSA signature checked with `TELEBIRR_PUBLIC_KEY` (`crypto.verify`, SHA-256). If the spec says HMAC-SHA256: compute over `rawBody` (exact bytes) and compare with `timingSafeEqual`. The algorithm is fixed by config, never read from the request. Signature header name and format: confirm with the Telebirr integration spec before coding (open item D-27). Missing header, wrong length or non-hex: false, never throws. The route must use a raw body parser; the JSON parser is never run first on this route. |
 | Test file | tests/integrations/telebirr/telebirr.signature.test.ts |
 
 ---
@@ -723,6 +733,81 @@ Note: the 14 and 21 day values come from config (FR-095 says configurable).
 | Rules | Recursively replace values for keys: `password`, `passwordHash`, `token`, `accessToken`, `refreshToken`, `code`, `otp`, `codeHash`, `tokenHash`, `authorization`, `cookie`, `secret`, `apiKey`, `pepper`, `totpSecret`, `recoveryCode`. Phones: keep last 3 digits only. Emails: keep first char and domain. Strings matching known secret patterns: replace. |
 | Used by | Logger, error middleware, provider error mapper. |
 | Test file | tests/utils/redact.test.ts |
+
+---
+
+## F-47 initUpload, completeUpload, processUpload
+
+| Field | Detail |
+|---|---|
+| Signatures | `initUpload(input: { ownerId; purpose: UploadPurpose; fileName; sizeBytes; contentType; checksumSha256; idempotencyKey }, deps, now): Promise<{ uploadId; uploadUrl; expiresAt }>` · `completeUpload(uploadId, ownerId, deps, now): Promise<Upload>` · `processUpload(uploadId, deps, now): Promise<Upload>` (job) |
+| Purpose | One safe file flow (FR-238 to FR-248). |
+| initUpload | Check purpose limits (type and size). Check storage quota (FR-248): 100 % → 422 `STORAGE_QUOTA_REACHED`; 80 % → warning. Same owner + checksum already `ready`: return it (FR-242). Insert `Upload` (`pending`), make a signed, resumable PUT URL (15 min) to a private bucket path that has no user-chosen name. |
+| completeUpload | Owner only (else 404). Check the object exists and size matches. Status `processing`. Enqueue `upload_process`. |
+| processUpload | Read magic bytes; type must match purpose (else `rejected`, `INVALID_FILE_TYPE`). Strip EXIF and GPS (FR-245). Virus scan (FR-239); infected → `rejected` and delete. Make sizes (FR-240). Status `ready`. Public variants only for public purposes (listing and shop photos); licences and return evidence stay private (FR-247). |
+| Throws | 404 `NOT_FOUND`; 422 `INVALID_FILE_TYPE`, `FILE_TOO_LARGE`, `STORAGE_QUOTA_REACHED`. |
+| Edge cases | Upload never completed: purge after 24 h. Scanner down: stay `processing`, retry by job; never mark `ready` without a scan. Same file used by two listings: `referencedCount` (no copy). |
+| Test file | tests/services/upload.service.test.ts, tests/jobs/upload-process.job.test.ts |
+
+---
+
+## F-48 completeDeliveredOrders
+
+| Field | Detail |
+|---|---|
+| Signature | `completeDeliveredOrders(deps, now): Promise<{ completedCount: number }>` (job `order_complete`) |
+| Purpose | Move `delivered` orders to `completed` after the return window (FR-143), so payouts can include them. |
+| Steps | Select orders `delivered` with `deliveredAt + returnWindow <= now`, no open return or dispute, limit 100, `FOR UPDATE SKIP LOCKED`. For each: `canTransition`, status `completed`, `completedAt`, history row, ledger move from `merchant_receivable` to merchant payable (commission already booked). Stock is **not** touched (it left at payment, D-37). |
+| Rules | Idempotent. An order with an open return stays `delivered` (or `return_requested`) until the return is closed. |
+| Test file | tests/jobs/complete-order.job.test.ts |
+
+---
+
+## F-49 issueDeliveryCode, reissueDeliveryCode
+
+| Field | Detail |
+|---|---|
+| Signatures | `issueDeliveryCode(deliveryId, deps, now): Promise<void>` · `reissueDeliveryCode(orderId, buyerId, deps, now): Promise<void>` |
+| Purpose | Make the 4-digit code (FR-167) and let the buyer see or replace it (FR-288). |
+| Rules | `crypto.randomInt(0, 10_000)` padded to 4 digits. Store `codeHash` (HMAC with pepper) and `codeEncrypted` (field key). Send by SMS and push to the buyer only. Reissue: buyer of the order only (else 404), before `delivered`, at most 3 times (`reissueCount`); the old code stops working at once; `attempts` reset only by Ops unlock, not by reissue (so reissue cannot bypass the lock). |
+| Throws | 404 `NOT_FOUND`; 409 `INVALID_STATE`; 429 `RATE_LIMITED` (reissue limit). |
+| Test file | tests/services/delivery-code.service.test.ts |
+
+---
+
+## F-50 markReadyForPickup, confirmPickupCode
+
+| Field | Detail |
+|---|---|
+| Signatures | `markReadyForPickup(orderId, shopActorId, deps, now): Promise<Order>` · `confirmPickupCode(input: { orderId; shopActorId; code }, deps, now): Promise<Order>` |
+| Purpose | Pickup orders without a rider (FR-287). |
+| Rules | Ready: order `accepted`, fulfilment `pickup`; status `ready_for_pickup`, `readyForPickupAt`; buyer gets the 6-character code (from an alphabet without 0/O and 1/I) and shop address. Confirm: same pattern as F-27 (hash compare with `timingSafeEqual`, 5 wrong → `lockedAt`, 423 `PICKUP_CODE_LOCKED`, call-center unlock). Right code: order `delivered`. COD: the merchant enters `collectedSantim` in the same call; it creates the `CashEntry` (merchant cash, reason rules as F-28), marks the payment `paid` and runs `consumeStock` (D-37), all in one transaction. Telebirr: no stock change (it left at payment). Repeating the call after success returns the current order (idempotent). |
+| Throws | 404; 409 `INVALID_STATE`; 401 `INVALID_CODE`; 423 `PICKUP_CODE_LOCKED`. |
+| Test file | tests/services/pickup.service.test.ts |
+
+---
+
+## F-51 socialSignIn, completeSocialSignUp
+
+| Field | Detail |
+|---|---|
+| Signatures | `socialSignIn(input: { provider: "google" \| "facebook"; idToken; deviceId }, deps, now)` · `completeSocialSignUp(input: { socialSignUpToken; verificationToken; fullName; consents; over18Confirmed }, deps, now)` |
+| Purpose | Google and Facebook sign-in with a verified phone (FR-016 to FR-019). |
+| Rules | Verify the provider token server-side: signature, `aud` = our client id, `iss`, expiry, and (Google) `email_verified`. Look up `SocialIdentity(provider, subject)`. Found: sign in (same status checks as F-07). Not found: return a 10-minute `socialSignUpToken`; never link to an existing account by email alone (account takeover risk). Complete: needs an OTP `verificationToken` for `purpose = register`; if the phone already has an account, the user must sign in and link from settings (FR-018). |
+| Throws | 401 `INVALID_SOCIAL_TOKEN`, `VERIFICATION_EXPIRED`; 409 `PHONE_ALREADY_REGISTERED`, `SOCIAL_ALREADY_LINKED`. |
+| Test file | tests/services/social.service.test.ts |
+
+---
+
+## F-52 verifyMfa
+
+| Field | Detail |
+|---|---|
+| Signature | `verifyMfa(input: { mfaChallengeToken; totpCode?: string; recoveryCode?: string; deviceId }, deps, now): Promise<{ user; session }>` |
+| Purpose | Second step for staff and field agents (FR-032, FR-033, FR-290). |
+| Rules | Challenge token single use, 5 minutes. TOTP: 30 s step, accept ±1 step, reject a code already used in the same step (replay). Recovery code: hashed, single use; remaining count returned. 5 wrong tries per challenge → challenge dead, sign in again. All results written to `LoginAttempt` and AuditLog for staff. |
+| Throws | 401 `INVALID_CODE`, `MFA_CHALLENGE_EXPIRED`; 423 `ACCOUNT_LOCKED`. |
+| Test file | tests/services/mfa.service.test.ts |
 
 ---
 
@@ -740,17 +825,26 @@ Note: the 14 and 21 day values come from config (FR-095 says configurable).
 
 ## 8.3 Open items found while writing this doc
 
+**Status (29 Dec 2026):** the owner accepted every recommendation in this table. They are now decisions. Still open: the minimum payout amount (D-26, to be verified) and the Telebirr signature details (D-27, from the provider's spec).
+
 | # | Item | Why it matters |
 |---|---|---|
-| D-5 | SRS FR-094 says stock is decremented on accept. Docs 4, 5 and 8 reserve stock at placement and consume it on completion. | Decided in this pack. SRS FR-094 must be updated before build. |
-| D-23 | Account lock after 5 wrong passwords (FR-024) can be used to lock a real customer's account. Should OTP sign-in still work during a lock? | Denial-of-service risk. Proposed: yes, OTP path has its own limits. |
-| D-24 | Commission base: items total after discount, or including delivery fee? | Changes payouts. Finance to confirm. |
-| D-25 | Who pays for delivery when a return is caused by the merchant or the delivery? | Affects refund rules (F-33). Legal and product. |
-| D-26 | Minimum payout amount and carry-over rule. | F-35. Not in SRS. |
+| D-5 | Stock reserved at placement. | Decided. SRS FR-094 updated. |
+| D-37 | Stock leaves the count at payment confirmation. | **Decided.** F-19, F-23, F-28, F-50. |
+| D-6 | Telebirr fee paid by Meda Garage; money arrives at transaction time. | **Decided.** F-23 ledger. |
+| D-26 | Below-minimum payouts carry forward with a notification. | **Decided.** F-35. Minimum amount still to confirm. |
+| D-36 | Telebirr start after commit, `checkoutUrl` may be null. | F-18. Accepted. |
+| D-43 | P1 rider offers without ranking. | F-25. Accepted. |
+| D-46 | 30-second refresh grace. | F-09. Accepted. |
+| D-47 | Promo platform-funded, commission before promo. | F-16, F-17. Accepted. |
+| D-23 | Account lock after 5 wrong passwords (FR-024) can be used to lock a real customer's account. Should OTP sign-in still work during a lock? | Accepted: yes, OTP sign-in works during a password lock; the OTP path has its own limits. |
+| D-24 | Commission base: items total after discount, or including delivery fee? | Accepted: items total after discount, no delivery fee. |
+| D-25 | Who pays for delivery when a return is caused by the merchant or the delivery? | Accepted: refund the delivery fee when the merchant or delivery caused the return (F-33). |
+| D-26 | Minimum payout amount. | F-35. Carry-over rule decided (FR-291); the amount is not decided yet, to be verified. |
 | D-27 | Telebirr signature header and algorithm. | F-45. Must come from the provider's spec. |
-| D-28 | Distance for delivery fee: straight-line or road route. | F-14, SRS open question 3. |
-| D-29 | Exchange returns: manual in P1? | F-32. Proposed: manual, not automated. |
-| D-30 | Restocking fee for customer-fault returns. | F-33. Default 0. |
+| D-28 | Distance for delivery fee: straight-line or road route. | Accepted: straight line in P1 (F-14). |
+| D-29 | Exchange returns: manual in P1? | Accepted: manual in P1 (F-32). |
+| D-30 | Restocking fee for customer-fault returns. | Accepted: 0 (F-33). |
 
 ---
 
