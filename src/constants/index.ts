@@ -30,6 +30,7 @@ export const ERROR_CODE = {
   UNAUTHENTICATED: 'UNAUTHENTICATED',
   SESSION_EXPIRED: 'SESSION_EXPIRED',
   FORBIDDEN: 'FORBIDDEN',
+  CSRF_FAILED: 'CSRF_FAILED',
   NOT_FOUND: 'NOT_FOUND',
   CONFLICT: 'CONFLICT',
   RATE_LIMITED: 'RATE_LIMITED',
@@ -57,7 +58,11 @@ export type Role = (typeof ROLES)[number];
 export const AUTH_COOKIE = {
   ACCESS: 'access_token',
   REFRESH: 'refresh_token',
+  /** Readable by the web app's JavaScript; sent back in the X-CSRF-Token header. */
+  CSRF: 'csrf',
 } as const;
+
+export const CSRF_HEADER = 'X-CSRF-Token';
 
 /** The refresh cookie is only sent to the auth routes. */
 export const REFRESH_COOKIE_PATH = '/api/v1/auth';

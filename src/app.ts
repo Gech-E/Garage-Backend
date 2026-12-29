@@ -4,7 +4,8 @@ import express from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
-import { ERROR_CODE, HTTP_STATUS } from './constants/index.js';
+import { CSRF_HEADER, ERROR_CODE, HTTP_STATUS } from './constants/index.js';
+import csrfProtection from './middlewares/csrf.middleware.js';
 import errorMiddleware from './middlewares/error.middleware.js';
 import { defaultLimiter } from './middlewares/rate-limit.middleware.js';
 import requestId, { REQUEST_ID_HEADER } from './middlewares/request-id.middleware.js';
@@ -18,7 +19,7 @@ export const createApp = () => {
   const app = express();
 
   // Real client IP behind N proxies (rate limiting and logs depend on it).
-  app.set('trust proxy', env.TRUST_PROXY);
+  app.set('trust proxy', env.TRUST_PROXY_HOPS);
   app.disable('x-powered-by');
 
   app.use(requestId);
@@ -26,6 +27,7 @@ export const createApp = () => {
     pinoHttp({
       logger,
       genReqId: (req) => req.id,
+      customProps: (req) => ({ clientRequestId: (req as express.Request).clientRequestId }),
       customLogLevel: (_req, res, err) =>
         err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info',
       autoLogging: { ignore: (req) => req.url === '/health' || req.url === '/ready' },
@@ -38,12 +40,24 @@ export const createApp = () => {
       contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
     }),
   );
+  app.use((_req, res, next) => {
+    res.setHeader('X-Robots-Tag', 'noindex');
+    next();
+  });
 
   // CORS: only the web dashboards, exact origins, cookies allowed (docs/05-api-spec.md 5.1).
   app.use(
     cors({
       origin: env.CORS_ORIGINS,
       credentials: true,
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'Accept-Language',
+        'Idempotency-Key',
+        CSRF_HEADER,
+        REQUEST_ID_HEADER,
+      ],
       exposedHeaders: [REQUEST_ID_HEADER, 'Retry-After'],
       maxAge: 600,
     }),
@@ -51,12 +65,12 @@ export const createApp = () => {
 
   // Health checks come before the rate limiter so load balancers are never blocked.
   app.use(systemRouter);
-  app.use('/api/v1', systemRouter);
 
   app.use(defaultLimiter);
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+  app.use(express.json({ limit: '16kb' }));
+  app.use(express.urlencoded({ extended: false, limit: '16kb' }));
   app.use(cookieParser());
+  app.use(csrfProtection);
 
   app.use('/api/v1', router);
 

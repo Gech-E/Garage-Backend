@@ -27,6 +27,7 @@ export const signAccessToken = (claims: AccessTokenClaims): string =>
     subject: claims.sub,
     issuer: env.JWT_ISSUER,
     audience: env.JWT_AUDIENCE,
+    keyid: env.JWT_KEY_ID,
     expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions['expiresIn'],
   });
 

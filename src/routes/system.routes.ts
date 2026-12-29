@@ -31,13 +31,14 @@ router.get('/ready', async (req, res) => {
   } catch (err) {
     req.log?.error({ err }, 'Readiness check failed');
     res
+      .set('Retry-After', '10')
       .status(HTTP_STATUS.SERVICE_UNAVAILABLE)
       .json(
         new ErrorResponse(
           HTTP_STATUS.SERVICE_UNAVAILABLE,
           'Not ready',
           ERROR_CODE.SERVICE_UNAVAILABLE,
-          [{ database: 'down' }],
+          [{ field: 'database', message: 'Database is not reachable' }],
           String(req.id),
         ),
       );

@@ -21,7 +21,7 @@ const app = buildTestApp(router);
 
 describe('errorMiddleware', () => {
   it('returns the standard error envelope for ApiError', async () => {
-    const res = await request(app).get('/known').set('X-Request-Id', 'req-12345678');
+    const res = await request(app).get('/known');
     expect(res.status).toBe(409);
     expect(res.body).toEqual({
       statusCode: 409,
@@ -29,7 +29,7 @@ describe('errorMiddleware', () => {
       message: 'Out of stock',
       errorCode: 'OUT_OF_STOCK',
       details: [{ id: 1 }],
-      requestId: 'req-12345678',
+      requestId: res.headers['x-request-id'],
     });
   });
 

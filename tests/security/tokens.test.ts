@@ -8,11 +8,16 @@ import {
 
 const SECRET = 'test-access-secret-at-least-32-characters-long';
 const claims = { sub: 'user-1', sid: 'session-1', roles: ['customer' as const] };
-const opts = { subject: 'u', issuer: 'meda-garage-api', audience: 'meda-garage' };
+const opts = { subject: 'u', issuer: 'meda-garage-api', audience: 'meda-garage-apps' };
 
 describe('access tokens', () => {
   it('signs and verifies a token', () => {
     expect(verifyAccessToken(signAccessToken(claims))).toEqual(claims);
+  });
+
+  it('sets the kid header for key rotation', () => {
+    const decoded = jwt.decode(signAccessToken(claims), { complete: true });
+    expect(decoded?.header).toMatchObject({ alg: 'HS256', kid: 'v1' });
   });
 
   it('expires after 15 minutes by default', () => {

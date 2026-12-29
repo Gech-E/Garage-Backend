@@ -27,7 +27,7 @@ const envSchema = z
 
     // Number of reverse proxies in front of the app (load balancer, ingress).
     // Needed so req.ip and the rate limiter see the real client IP.
-    TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
 
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
 
@@ -38,7 +38,9 @@ const envSchema = z
       .regex(/^\d+[smhd]$/, 'Use a number and a unit, e.g. 15m')
       .default('15m'),
     JWT_ISSUER: z.string().default('meda-garage-api'),
-    JWT_AUDIENCE: z.string().default('meda-garage'),
+    JWT_AUDIENCE: z.string().default('meda-garage-apps'),
+    // Sent as the `kid` header so keys can be rotated later.
+    JWT_KEY_ID: z.string().min(1).default('v1'),
 
     // Refresh token: opaque random value, only its hash is stored.
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),

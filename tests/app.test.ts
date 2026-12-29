@@ -23,6 +23,7 @@ describe('app', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['strict-transport-security']).toBeDefined();
     expect(res.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(res.headers['x-robots-tag']).toBe('noindex');
   });
 
   it('allows CORS with cookies for a configured origin', async () => {
@@ -32,6 +33,7 @@ describe('app', () => {
       .set('Access-Control-Request-Method', 'POST');
     expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173');
     expect(res.headers['access-control-allow-credentials']).toBe('true');
+    expect(res.headers['access-control-allow-headers']).toContain('X-CSRF-Token');
   });
 
   it('does not allow CORS for an unknown origin', async () => {
@@ -39,11 +41,11 @@ describe('app', () => {
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
   });
 
-  it('rejects bodies over 1 MB with 413', async () => {
+  it('rejects JSON bodies over 16 KB with 413', async () => {
     const res = await request(app)
       .post('/api/v1/anything')
       .set('Content-Type', 'application/json')
-      .send(JSON.stringify({ big: 'x'.repeat(1024 * 1024 + 1) }));
+      .send(JSON.stringify({ big: 'x'.repeat(16 * 1024) }));
     expect(res.status).toBe(413);
     expect(res.body.errorCode).toBe('PAYLOAD_TOO_LARGE');
   });
