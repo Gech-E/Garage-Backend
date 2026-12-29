@@ -48,6 +48,7 @@ garage-backend/
 ├── .github/                    CI workflows, PR template, CODEOWNERS
 ├── .husky/                     Pre-commit and pre-push hooks
 ├── AGENTS.md                   Rules for AI tools
+├── CLAUDE.md                   Points Claude Code to AGENTS.md (one set of rules)
 ├── .env.example, .nvmrc, package.json, tsconfig.json
 └── README.md
 ```
