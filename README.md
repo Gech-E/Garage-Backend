@@ -125,12 +125,13 @@ server stops and prints which one.
 | `NODE_ENV`               | no       | `development`             | `development`, `test` or `production`                            |
 | `PORT`                   | no       | `3000`                    |                                                                  |
 | `LOG_LEVEL`              | no       | `debug` / `info` in prod  | `silent` in tests                                                |
-| `TRUST_PROXY`            | no       | `0`                       | Number of proxies in front of the app. Usually `1` in the cloud. |
+| `TRUST_PROXY_HOPS`       | no       | `0`                       | Number of proxies in front of the app. Usually `1` in the cloud. |
 | `DATABASE_URL`           | **yes**  |                           | `postgresql://...`                                               |
 | `JWT_ACCESS_SECRET`      | **yes**  |                           | At least 32 characters                                           |
 | `JWT_ACCESS_EXPIRES_IN`  | no       | `15m`                     | Access token lifetime                                            |
 | `JWT_ISSUER`             | no       | `meda-garage-api`         |                                                                  |
-| `JWT_AUDIENCE`           | no       | `meda-garage`             |                                                                  |
+| `JWT_AUDIENCE`           | no       | `meda-garage-apps`        |                                                                  |
+| `JWT_KEY_ID`             | no       | `v1`                      | `kid` header, for key rotation later                             |
 | `REFRESH_TOKEN_TTL_DAYS` | no       | `30`                      | Refresh token lifetime                                           |
 | `CORS_ORIGINS`           | no       | empty (no browser access) | Comma separated, exact origins. `*` is refused.                  |
 | `COOKIE_SECURE`          | no       | `true` in production      | Must be `true` in production                                     |
@@ -171,9 +172,12 @@ to that doc in the same PR.
 These rules come from [docs/05-api-spec.md, 5.1](docs/05-api-spec.md).
 
 - Base path: `/api/v1`
-- Health: `GET /health` (process is up) and `GET /ready` (database is reachable, else `503`).
-  Both also work under `/api/v1`.
-- Every response has an `X-Request-Id` header. The same id is in every log line.
+- Health: `GET /health` (process is up) and `GET /ready` (database is reachable, else `503`
+  with `Retry-After`). They are at the root, not under `/api/v1`.
+- Every response has an `X-Request-Id` header made by the server. The same id is in every log
+  line. If the client sends its own `X-Request-Id` and it is a UUID, it is logged as
+  `clientRequestId`.
+- JSON body limit: 16 KB. Files never go through the API body; they use signed upload URLs.
 
 Success:
 
@@ -233,13 +237,30 @@ The plan is in [docs/05-api-spec.md, 5.1.1](docs/05-api-spec.md):
 Both cookies are `httpOnly` (JavaScript cannot read them), `SameSite=Strict`, and `Secure` in
 production.
 
+**CSRF protection (web only).** Sign-in also sets a readable `csrf` cookie. For every `POST`,
+`PUT`, `PATCH` or `DELETE`, the web app must send that value in the `X-CSRF-Token` header. If a
+request carries an auth cookie and the header is missing or wrong, the API returns
+`403 CSRF_FAILED`. Mobile apps use the Bearer header and are not affected.
+
+```ts
+// Web app (browser) example
+const csrf = document.cookie.match(/(?:^|; )csrf=([^;]+)/)?.[1];
+await fetch('/api/v1/orders', {
+  method: 'POST',
+  credentials: 'include',
+  headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf ?? '' },
+  body: JSON.stringify(order),
+});
+```
+
 What is ready now:
 
 - `src/security/tokens.ts`: `signAccessToken`, `verifyAccessToken` (HS256 only, issuer and
-  audience checked, 15 minutes), `generateRefreshToken` (random 256-bit value plus its SHA-256
+  audience checked, `kid` header, 15 minutes), `generateRefreshToken` (random 256-bit value plus its SHA-256
   hash), `hashToken`. Store only the hash.
-- `src/utils/auth-cookies.ts`: `setAuthCookies(res, ...)` and `clearAuthCookies(res)`. Only
-  controllers should call these.
+- `src/utils/auth-cookies.ts`: `setAuthCookies(res, ...)` (sets access, refresh and `csrf`
+  cookies) and `clearAuthCookies(res)`. Only controllers should call these.
+- `csrfProtection` middleware: on for all routes (see above).
 - `authenticate` middleware: reads the cookie first, then the Bearer header, and sets `req.user`.
 - `requireRole(...roles)` middleware.
 
@@ -248,7 +269,8 @@ router.get('/ops/board', authenticate, requireRole('admin_ops', 'super_admin'), 
 ```
 
 Still to do (needs the `User` and `Session` models): the `/auth` routes, refresh token rotation
-and reuse detection, account status checks, and MFA for staff roles.
+and reuse detection, account status checks, MFA for staff roles, and a pepper for the refresh token
+hash (`REFRESH_TOKEN_PEPPER` in the updated docs).
 
 ---
 
@@ -358,10 +380,12 @@ capabilities and cannot gain new privileges.
 - Rate limits: 300 requests per 15 minutes per IP for the API. `authLimiter` (20 per minute) is
   ready for the sign-in routes. The store is in memory, so move it to a shared store before
   running more than one instance.
-- JSON body limit is 1 MB (docs/07-folder-structure.md 7.1.9). Uploads use signed URLs.
+- JSON body limit is 16 KB. Uploads use signed URLs.
+- CSRF double-submit check for cookie-authenticated requests.
+- `X-Robots-Tag: noindex` on every response.
 - Logs hide `Authorization`, `Cookie`, `Set-Cookie`, passwords and tokens.
 - In production, unknown errors return `Internal server error` with no details.
-- Set `TRUST_PROXY` to the number of proxies in front of the app, or rate limits will see the
+- Set `TRUST_PROXY_HOPS` to the number of proxies in front of the app, or rate limits will see the
   proxy IP instead of the user IP.
 
 ---
