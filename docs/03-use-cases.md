@@ -2,7 +2,7 @@
 
 **Project:** Meda Garage (digital marketplace for spare parts, garage services and delivery, Addis Ababa)
 **Phase:** P1 for UC-01 to UC-17. P2 for UC-18 to UC-20 (section 3.3, stubs only).
-**Status:** Final draft v1.0 (for review) · **Date:** 29 Dec 2026
+**Status:** Final draft v1.1 (for review, updated after the doc 10 cross-check) · **Date:** 29 Dec 2026
 **Depends on:** SRS section 2 (Meda Garage Requirements v0.1, IDs `FR-###`, `NFR-##`, `SC-##`)
 **Feeds into:** 4. Database, 5. API, 6. Frontend, 8. Function spec, 9. Test plan
 
@@ -24,14 +24,14 @@
 
 | ID | Use case | Primary actor(s) | Phase | Main FR range |
 |---|---|---|---|---|
-| UC-01 | Register, sign in, sign out | Customer, Merchant | P1 | FR-001 to FR-017, FR-020, FR-027, FR-250 to FR-257 |
+| UC-01 | Register, sign in, sign out | Customer, Merchant | P1 | FR-001 to FR-017, FR-020, FR-027, FR-037, FR-250 to FR-252, FR-257 |
 | UC-02 | Recover and manage account, security, sessions | All users | P1 | FR-018, FR-019, FR-021 to FR-026, FR-028 to FR-032, FR-034, FR-038 to FR-043 |
 | UC-03 | Merchant onboarding and verification | Merchant, Admin | P1 | FR-060 to FR-073, FR-077 to FR-080, FR-247 |
 | UC-04 | Merchant manages listings and stock | Merchant | P1 | FR-081 to FR-103, FR-238 to FR-246 |
 | UC-05 | Search, filter and compare parts by vehicle | Customer | P1 | FR-104 to FR-123 |
-| UC-06 | Place an order (cart, address, payment) | Customer | P1 | FR-124 to FR-139, FR-145, FR-146 |
+| UC-06 | Place an order (cart, address, payment) | Customer | P1 | FR-124 to FR-139, FR-145, FR-146, FR-287 |
 | UC-07 | Merchant accepts or rejects order | Merchant | P1 | FR-148 to FR-159 |
-| UC-08 | Dispatch rider and deliver with delivery code | Rider, Ops | P1 | FR-160 to FR-182 |
+| UC-08 | Dispatch rider and deliver with delivery code | Rider, Ops | P1 | FR-160 to FR-182, FR-288 |
 | UC-09 | Pay, settle cash, pay out merchant | Customer, Rider, Finance | P1 | FR-134, FR-135, FR-140 to FR-144, FR-169 to FR-172, FR-225 to FR-227 |
 | UC-10 | Return and dispute | Customer, Merchant, Admin | P1 | FR-183 to FR-191 |
 | UC-11 | Rate, review and report | Customer, Merchant, Rider | P1 | FR-192 to FR-198 |
@@ -40,7 +40,7 @@
 | UC-14 | Call-center assisted order | Call-center agent | P1 | FR-219 to FR-224 |
 | UC-15 | Finance reconciliation and payouts | Finance | P1 | FR-103, FR-169, FR-172, FR-225 to FR-228 |
 | UC-16 | Privacy: export data, delete account | All users | P1 | FR-044 to FR-048, FR-234, FR-260, FR-262 |
-| UC-17 | Field agent onboards merchant | Field agent | P1 | FR-074 |
+| UC-17 | Field agent onboards merchant | Field agent | P1 | FR-074, FR-290 |
 | UC-18 | Book garage, mechanic or car-wash service | Customer | P2 | FR-263 to FR-270 |
 | UC-19 | Escrow payment and warranty claim | Customer, Merchant | P2 | FR-271, FR-272 |
 | UC-20 | Fleet portal and bulk orders | Fleet manager | P2 | FR-278 |
@@ -74,7 +74,7 @@
 - Wrong OTP 5 times: number blocked from OTP checks for 15 minutes (FR-007).
 - Expired or used OTP: a distinct message and a "Resend" option (FR-008, SC-07).
 - Number already registered: no second account. Show "Sign In" and "Forgot password" (FR-012, SC-08).
-- Google or Facebook sign-in (FR-015, FR-016): first-time users must pick a role and verify phone by OTP before ordering, listing parts or getting alerts (FR-017).
+- Google or Facebook sign-in (FR-015, FR-016): first-time users must pick a role and verify phone by OTP before ordering, listing parts or getting alerts (FR-017). The app calls `POST /auth/social/complete` for this step (doc 5).
 - Sign-in with password: after 5 wrong tries in 15 minutes, lock for 15 minutes and send an SMS to the owner (FR-024). After 3 wrong tries from one device or IP, show CAPTCHA (FR-025).
 - Sign out: refresh token revoked on the server at once (FR-027). Sign out of all devices: all sessions revoked (FR-028).
 
@@ -107,7 +107,7 @@
 - Reset OTP used twice: second use rejected (SC-11).
 - Social login email matches an existing account: never auto-merge. The user must prove ownership with password or OTP first (FR-018, SC-09).
 - Unlinking the last sign-in method is blocked (FR-019).
-- SIM reassigned to another person (SC-05): OTP alone cannot change payout details or delete the account. Those need password or staff review.
+- SIM reassigned to another person (SC-05): OTP alone cannot change payout details or delete the account. Those need password or staff review. A new owner of a recycled number uses the support flow (FR-289): the old account is frozen, never transferred.
 - Sessions list (FR-029): shows device, app version, last active and approximate place. The user can revoke any one.
 - Optional email (FR-031): verified by a 24-hour link. Email is never required.
 
@@ -131,7 +131,7 @@
 1. Step 1, Business information: business name, TIN, owner name, phone (prefilled), optional email, business licence upload. Required fields block "Continue" when empty (FR-062).
 2. Step 2, Location and coverage: shop address, sub-city, woreda, map pin, pickup and delivery toggle (FR-065, FR-066).
 3. Step 3, Availability: working days (each day once), opening and closing time per day, "Accept urgent orders", and "24 hours" as an option (FR-067, FR-068).
-4. Step 4, Product and gallery: the first spare part (name, price, discount, description, photo) and at least one shop photo, up to 10 (FR-069). The garage, mechanic and car-wash "Services Offered" step is P2 only.
+4. Step 4, Product and gallery (5-step wizard, D-39 proposed): the first spare part (name, price, discount, description, photo) and at least one shop photo, up to 10 (FR-069). The garage, mechanic and car-wash "Services Offered" step is P2 only.
 5. Step 5, Terms and verification: the Merchant Agreement must be scrolled to the end and ticked before "Complete" turns on (FR-070, FR-253).
 6. Status becomes **Pending verification**. The merchant sees "We will review within [X] hours" (FR-071).
 7. Admin approves. The merchant gets a push and an SMS. The Verified badge is set and the trial period starts (FR-072, FR-079).
@@ -182,7 +182,7 @@
 
 **Postcondition (success):** Listing is live with correct price, stock and fitment, and the change is in its history (FR-096).
 
-**Security and audit:** Only the shop owner or staff can edit. Price and quantity history records who changed what (FR-096). Stock changes from orders are ledgered (NFR-14).
+**Security and audit:** Only the shop owner or staff can edit. Price and quantity history records who changed what (FR-096). Stock changes from orders are written to listing history with the order id. (Money changes go to the ledger, NFR-14; stock is not money.)
 
 ---
 
@@ -239,7 +239,7 @@
 
 **Main flow (Telebirr)**
 1. Steps 1 to 4 as above. Customer chooses Telebirr.
-2. Server creates the order in state **Awaiting payment** reserves the stock, and opens the provider flow.
+2. Server creates the order in state **Awaiting payment**, reserves the stock, commits, then asks Telebirr to start the payment (D-36 proposed). If Telebirr is slow or down, the order still exists; the app shows "We could not open Telebirr. Try again or pay on delivery" and can retry with `POST /payments/:id/start`.
 3. Provider callback (signed) or server re-check sets the payment to Paid, Failed or Pending (FR-135, NFR-26).
 4. Paid: order moves to **Placed**. Failed or timed-out: order is cancelled and stock is released. Still pending for the set time: auto-cancel. A later payment is refunded automatically (SC-24, SC-25).
 
@@ -247,12 +247,18 @@
 - Double tap, refresh or network drop: one order and one charge only (FR-136, SC-23).
 - Item from another merchant added: ask to replace or keep the cart (FR-125). P1 has one merchant per order.
 - Address outside all zones: delivery blocked, pickup offered (FR-131, SC-35).
-- Two customers buy the last unit: first accepted wins. The second gets "out of stock" and a refund if paid (SC-27).
+- Two customers buy the last unit: stock is reserved when the order is placed (D-5), so the second customer is told "out of stock" at "Place order" and is never charged (SC-27).
 - Listing removed while in cart: cart shows "no longer available" and blocks that item (SC-15).
 - Customer cancels before merchant accepts: no fee. Paid orders are refunded automatically (FR-138).
 - Customer cancels after acceptance: handled by support, possibly with a fee set by policy (FR-139).
 - Re-order from history copies items and re-checks them (FR-145).
-- Promo or referral code: invalid code shows an error and does not block the order (FR-146).
+- Promo or referral code: invalid code shows an error and does not block the order (FR-146). A valid code shows as its own line in the summary.
+
+**Main flow (pickup at shop, FR-130, FR-287)**
+1. Customer chooses Pickup. No delivery fee. The order gets a pickup code, shown only to the customer.
+2. Merchant accepts, packs and taps "Ready for pickup". Customer is notified.
+3. Customer arrives and shows the code. Merchant enters it. Order moves to **Delivered** and stock leaves the shelf (D-37).
+4. Wrong code 5 times locks the step; the call center can unlock it.
 
 **Postcondition (success):** One order exists in the correct state with a server-computed total, a receipt is available after completion (FR-140), and a payment or COD record exists.
 
@@ -284,7 +290,7 @@
 - Merchant acceptance rate under 80 percent: warning, and Admin sees the metric (FR-157).
 - Alert continues (sound or vibration, Android foreground) until the order is opened or the window ends (FR-159).
 
-**Postcondition (success):** Order is Accepted with stock reserved, or Rejected or Cancelled with refund if needed.
+**Postcondition (success):** Order is Accepted with stock still reserved, or Rejected or Cancelled with the reservation released and a refund if needed.
 
 **Security and audit:** Only shop owner or staff can accept. Every status change stores actor, time and reason (FR-156). Invalid transitions are rejected by the API (FR-155).
 
@@ -306,7 +312,7 @@
 3. Rider taps "Arrived at shop" (FR-165). Merchant hands over (FR-153). Rider taps "Picked up" (FR-166).
 4. Rider taps "Arrived at buyer". The buyer shows the 4-digit delivery code. Rider enters it. Rider taps "Delivered" (FR-167).
 5. For COD, rider records cash collected. It must match the order total or a reason is needed (FR-169).
-6. Order moves to **Delivered**, then **Completed** after the return window rules apply (FR-155).
+6. Order moves to **Delivered** and stock leaves the shelf (D-37). It becomes **Completed** when the return window ends with no open return (FR-155).
 
 **Alternate and error flows**
 - Wrong delivery code: 5 wrong tries lock the step. Call-center override needed (FR-167, SC-31).
@@ -316,11 +322,12 @@
 - Connection lost: updates queue and sync in order later. Ops see "last seen" (FR-182, SC-30).
 - Shop not ready, part damaged, accident or wrong address: rider reports an issue with a photo (FR-180, SC-37).
 - Skipped or reversed status step: rejected (FR-165).
-- Delivery code is sent only to the buyer, never to the merchant or the rider (FR-204).
+- Delivery code is sent only to the buyer, never to the merchant or the rider (FR-204). The buyer can see it in the order screen and ask for a new one; the old one stops working (FR-288).
+- Buyer unreachable and Ops decide "return to merchant": order moves to **Delivery failed**, the rider brings the part back, the merchant confirms, and the reservation is released.
 
 **Postcondition (success):** Order is Delivered with delivery time stored (FR-179) and cash reconciled (FR-169).
 
-**Security and audit:** Rider location is shared only while Online or on a job, with Ops only (FR-173, NFR-36). Delivery code is hashed and never shown to rider or merchant (FR-167). Assignments and overrides are audit-logged with reason (FR-174).
+**Security and audit:** Rider location is shared only while Online or on a job, with Ops only (FR-173, NFR-36). The delivery code is stored as a hash (to check it) and as an encrypted copy that only the buyer's own order screen can read. It is never shown to the rider or merchant (FR-167, FR-288). Assignments and overrides are audit-logged with reason (FR-174).
 
 ---
 
@@ -360,7 +367,7 @@
 |---|---|
 | Actor | Customer (buyer), Merchant, Rider (collection), Admin |
 | Phase | P1 |
-| Precondition | Order is Delivered or Completed, inside the return window (default 24 hours after delivery). |
+| Precondition | Order is Delivered, inside the return window (default 24 hours after delivery). A Completed order is by definition past the window (D-38 proposed). |
 | Trigger | Buyer taps "Return" on the order. |
 | Linked FR | FR-183 to FR-191 |
 
@@ -390,7 +397,7 @@
 |---|---|
 | Actor | Customer, Merchant, Rider |
 | Phase | P1 |
-| Precondition | The order is Completed (verified purchase, FR-193). |
+| Precondition | The order is Delivered or Completed (verified purchase, FR-193; D-38 proposed). |
 | Trigger | "Rate your order" after delivery. |
 | Linked FR | FR-192 to FR-198 |
 
@@ -558,7 +565,7 @@
 |---|---|
 | Actor | Field agent (staff), Merchant |
 | Phase | P1 |
-| Precondition | Field agent account is active and has MFA. |
+| Precondition | Field agent account is active and has MFA (FR-290). |
 | Trigger | Field agent visits a shop and starts a profile. |
 | Linked FR | FR-074 (also FR-060 to FR-073) |
 
@@ -616,3 +623,4 @@ Use this list in PR review for every change that touches a use case.
 | 3 | Merchant response window. Decided: 10 minutes by default (SRS FR-149), set by ConfigVersion. | UC-07 |
 | 4 | Whether a rider is an employee or contractor. Changes the Rider Agreement and pay model. | UC-08, UC-09 |
 | 5 | Whether calls are recorded (SRS open question 7). | UC-14 |
+| 6 | D-36 to D-50 from the cross-check (doc 10, section 10.9), especially D-36 (Telebirr start), D-37 (when stock leaves the shelf), D-38 (review and return timing). | UC-06 to UC-11 |

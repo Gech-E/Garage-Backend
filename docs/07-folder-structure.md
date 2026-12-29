@@ -1,6 +1,6 @@
 # 7. Folder and File Structure
 
-**Project:** Meda Garage · **Status:** Final draft v1.0 (for review) · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Final draft v1.1 (for review, updated after the doc 10 cross-check) · **Date:** 29 Dec 2026
 **Phase:** P1 for sections 7.0 to 7.9. P2 files are in 7.10 and are not created in the P1 build.
 **Depends on:** 4. Database, 5. API, 6. Frontend
 **Feeds into:** PR reviews (Template Steward and PR Steward), 8. Function spec, 9. Test plan
@@ -10,6 +10,12 @@
 ---
 
 ## 7.0 Repository layout
+
+> **Important (D-40, proposed):** This GitHub repository (`Garage-Backend`) is the **backend only**. Its code is at the root (`src/`, `prisma/`, `tests/`), not in `backend/`. The tree below is the target layout for the whole product. If D-40 is accepted, `web/`, `mobile/` and the shared packages live in their own repositories, and `packages/contracts` is published as a private npm package.
+>
+> Path mapping for this repository: `backend/src/…` in this doc = `src/…` here; `backend/prisma/` = `prisma/`; `backend/tests/` = `tests/`; `packages/money` = `src/money/` (copied in) until a shared package exists.
+>
+> "The worksim repo" in this doc means the team's earlier project. Its rules (AGENTS.md, no npm workspaces, raw-body webhooks) are reused here.
 
 ```
 meda-garage/
@@ -224,7 +230,7 @@ Repo layer note: the team's template calls Prisma from services directly, and AG
 | src/integrations/google/google-oauth.ts | Adapter | Verify Google ID token | tests/integrations/google/google-oauth.test.ts |
 | src/integrations/facebook/facebook-oauth.ts | Adapter | Verify Facebook token | tests/integrations/facebook/facebook-oauth.test.ts |
 | src/integrations/email/email.gateway.ts | Adapter | Optional email (FR-031) | tests/integrations/email/email.gateway.test.ts |
-| src/webhooks/telebirr.webhook.ts | Handler | Raw body, signature, replay, timestamp window | tests/webhooks/telebirr.webhook.test.ts |
+| src/webhooks/telebirr.webhook.ts | Handler | Raw body, signature, dedupe by event id (no timestamp rejection) | tests/webhooks/telebirr.webhook.test.ts |
 | src/webhooks/sms-delivery.webhook.ts | Handler | Delivery reports | tests/webhooks/sms-delivery.webhook.test.ts |
 | src/jobs/worker.ts | Entry | Pulls due jobs from `Job` table, locks, runs | tests/jobs/worker.test.ts |
 | src/jobs/scheduler.ts | Entry | Enqueues recurring jobs (daily ledger check, stale stock, retention) | tests/jobs/scheduler.test.ts |
@@ -254,28 +260,58 @@ Repo layer note: the team's template calls Prisma from services directly, and AG
 | src/utils/logger.ts | Util | Pino logger with redaction list | tests/utils/logger.test.ts |
 | src/utils/redact.ts | Util | Field redaction list (password, token, code, phone) | tests/utils/redact.test.ts |
 | src/utils/rate-store.ts | Util | Counter store abstraction | tests/utils/rate-store.test.ts |
-| src/types/express.d.ts | Types | `req.user`, `req.validatedQuery` | — |
+| src/types/express.d.ts | Types | `req.user`, `req.validatedQuery` (Express 5 makes `req.query` read-only, so validated values go here) | — |
+| src/services/upload.service.ts | Service | Upload init, complete, quota, dedupe (doc 8, F-47) | tests/services/upload.service.test.ts |
+| src/jobs/upload-process.job.ts | Job | Magic bytes, EXIF strip, scan, resize | tests/jobs/upload-process.job.test.ts |
+| src/services/device.service.ts | Service | Push token register and remove | tests/services/device.service.test.ts |
+| src/services/app-config.service.ts | Service | Flags, maintenance, minimum app version for `GET /app-config` | tests/services/app-config.service.test.ts |
+| src/services/legal.service.ts | Service | Legal documents, versions, re-accept | tests/services/legal.service.test.ts |
+| src/services/analytics.service.ts | Service | Consent-checked analytics events, no personal data | tests/services/analytics.service.test.ts |
+| src/services/block.service.ts | Service | User blocks | tests/services/block.service.test.ts |
+| src/services/special-offer.service.ts | Service | Special offer request and approval | tests/services/special-offer.service.test.ts |
+| src/services/pickup.service.ts | Service | Ready for pickup, pickup code check (doc 8, F-50) | tests/services/pickup.service.test.ts |
+| src/services/share.service.ts | Service | Public data for share pages (FR-284) | tests/services/share.service.test.ts |
+| src/jobs/complete-order.job.ts | Job | Move delivered orders to completed after the return window (doc 8, F-48) | tests/jobs/complete-order.job.test.ts |
+| openapi/openapi.yaml | Contract | OpenAPI 3.1 file made from `packages/contracts`; checked in CI against doc 5 | — |
 | src/app.ts | App | Express factory | tests/app.test.ts |
 | src/server.ts | Entry | Listen, graceful shutdown | tests/server.test.ts |
 
+### 7.1.8a Current files in this repository vs target names
+
+The repository today has a template skeleton. Rename these when the first feature PR lands (D-19, extended to file names: kebab-case everywhere).
+
+| Current file | Target name (this doc) | Note |
+|---|---|---|
+| src/utils/ApiError.ts | src/utils/api-error.ts | Add `errorCode` and `details` (doc 10, C-07) |
+| src/utils/ApiResponse.ts | src/utils/response.ts | — |
+| src/middlewares/rateLimiter.middleware.ts | src/middlewares/rate-limit.middleware.ts | Move to a shared store (C-05) |
+| src/middlewares/validate.middleware.ts | same | Stop assigning `req.query` (Express 5 TypeError); use `req.validatedQuery` (C-06) |
+| src/config/env.ts | same | Rename `JWT_SECRET` → `JWT_ACCESS_SECRET`; access token 15 min, not 7 days (C-03) |
+| prisma/schema.prisma | same | Empty today; build from doc 4 |
+| .nvmrc (20) | .nvmrc (22) | Node 20 is end of life (C-09) |
+
+Missing today and listed above: upload, device, app-config, legal, analytics, block, special offer, pickup and share services.
+
 ### 7.1.9 Backend: routes list (wiring only)
 
-`auth`, `users`, `shops`, `catalog`, `listings`, `search`, `cart`, `checkout`, `orders`, `shop-orders`, `payments`, `rider`, `ops`, `returns`, `reviews`, `reports`, `notifications`, `devices`, `finance`, `admin`, `agent`, `field`, `webhooks`, `system` (health, ready, version).
+`auth`, `users`, `shops`, `catalog`, `listings`, `search`, `cart`, `checkout`, `orders`, `shop-orders`, `shop-returns`, `payments`, `rider`, `ops`, `returns`, `reviews`, `reports`, `notifications`, `devices`, `uploads`, `files`, `legal`, `app-config`, `share`, `surveys`, `analytics`, `finance`, `admin`, `agent`, `field`, `webhooks`, `system` (health, ready, version at the root, not under `/api/v1`).
 
 Route order matters: the global middleware order is:
-1. request-id
-2. logger
-3. security headers (HSTS, CSP for web)
-4. CORS (exact origins)
-5. app-version (for mobile)
-6. maintenance
-7. body parser (size limit 1 MB, uploads use signed URLs)
-8. rate limit (global)
-9. routes
-10. not-found
-11. error handler (last)
+0. `app.set('trust proxy', <exact hop count>)` (NFR-72). Never `true`.
+1. request-id (server makes its own id; client id kept as `clientRequestId` only if it is a UUID)
+2. logger (pino-http with redaction of `authorization`, `cookie`, `set-cookie`, `x-csrf-token` headers and the `redact.ts` field list, NFR-74)
+3. security headers (HSTS, CSP for web, `X-Robots-Tag: noindex`)
+4. CORS (exact origins from `CORS_ORIGINS`)
+5. rate limit (global flood guard, **before** body parsing so big bodies are not parsed for blocked clients)
+6. app-version (for mobile)
+7. maintenance
+8. webhook routes with raw body parser (64 KB)
+9. JSON body parser (default 16 KB; route-level 100 KB for `/rider/sync` and bulk update)
+10. routes (per-route rate limits inside)
+11. not-found
+12. error handler (last)
 
-Webhook routes are mounted **before** the JSON body parser, with a raw body parser, so signatures are checked on the exact bytes (worksim lesson, doc 9 tests this).
+Webhook routes (step 8) are mounted **before** the JSON body parser, with a raw body parser, so signatures are checked on the exact bytes (worksim lesson, doc 9 tests this).
 
 ---
 
@@ -375,10 +411,12 @@ Mobile rules:
 | packages/money/src/display-price.ts | `computeDisplayPrice(priceSantim, discountPercent)` | packages/money/tests/display-price.test.ts |
 | packages/money/src/fees.ts | `computeDeliveryFee(zone, distanceMeters)` with rounding | packages/money/tests/fees.test.ts |
 | packages/money/src/commission.ts | `computeCommission(gross, bps)` | packages/money/tests/commission.test.ts |
-| packages/money/src/totals.ts | `computeGrandTotal(items, discount, fee)` | packages/money/tests/totals.test.ts |
+| packages/money/src/totals.ts | `computeGrandTotal(items, discount, promo, fee)`: items − discount − promo + fee, never below 0 | packages/money/tests/totals.test.ts |
+| packages/money/src/refund.ts | `computeRefund(order, lines, reason)`: refund amount rules (doc 8, F-33) | packages/money/tests/refund.test.ts |
+| packages/money/src/promo.ts | `computePromoDiscount(code, itemsSubtotal)` (D-47) | packages/money/tests/promo.test.ts |
 | packages/contracts/src/auth.schema.ts | Register, login, OTP request and verify | packages/contracts/tests/auth.schema.test.ts |
 | packages/contracts/src/order.schema.ts | Place order, cart | packages/contracts/tests/order.schema.test.ts |
-| packages/contracts/src/delivery.schema.ts | Rider steps, code (4 digits) | packages/contracts/tests/delivery.schema.test.ts |
+| packages/contracts/src/delivery.schema.ts | Rider steps, delivery code (4 digits, FR-167), pickup code (6 characters, FR-287) | packages/contracts/tests/delivery.schema.test.ts |
 | packages/contracts/src/listing.schema.ts | Listing, price, discount range | packages/contracts/tests/listing.schema.test.ts |
 | packages/contracts/src/errors.ts | errorCode list (doc 5, 5.5) | packages/contracts/tests/errors.test.ts |
 | packages/i18n/src/en.json, am.json | Strings | Lint: same keys in both (NFR-54) |
@@ -401,17 +439,23 @@ Secrets list (names only, stored in the secrets manager, NFR-24):
 | Name | Used by |
 |---|---|
 | DATABASE_URL | Backend |
-| JWT_ACCESS_SECRET | Auth |
+| JWT_ACCESS_SECRET, JWT_KEY_ID | Auth (the current code reads `JWT_SECRET`; rename, doc 10 C-03) |
+| REFRESH_TOKEN_PEPPER | Hash of refresh tokens |
+| CSRF_SECRET | Web double-submit token |
+| CAPTCHA_SECRET | CAPTCHA verify (FR-025) |
 | OTP_PEPPER | OTP hashing |
 | FIELD_ENCRYPTION_KEY | PII encryption |
 | BLIND_INDEX_KEY | Lookup of encrypted fields |
 | SMS_PRIMARY_KEY, SMS_SECONDARY_KEY | SMS |
-| TELEBIRR_APP_KEY, TELEBIRR_PUBLIC_KEY | Payments and callback verify |
+| TELEBIRR_APP_ID, TELEBIRR_MERCHANT_APP_ID, TELEBIRR_SHORT_CODE | Payments (ids, not secret but kept with them) |
+| TELEBIRR_APP_KEY, TELEBIRR_PRIVATE_KEY, TELEBIRR_PUBLIC_KEY | Request signing and callback verify (D-27) |
 | FCM_SERVICE_ACCOUNT | Push |
 | MAPS_API_KEY | Maps |
 | STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY | Object storage |
-| GOOGLE_CLIENT_ID, FACEBOOK_APP_SECRET | Social sign-in verify |
+| GOOGLE_CLIENT_ID, FACEBOOK_APP_ID, FACEBOOK_APP_SECRET | Social sign-in verify |
 | SENTRY_DSN | Error tracking |
+
+Non-secret config (in `.env.example` with real defaults): `CORS_ORIGINS`, `TRUST_PROXY_HOPS`, `PUBLIC_WEB_URL`, `SHARE_BASE_URL`, `LOG_LEVEL`, `NODE_ENV`.
 
 Rule: The secret scan in CI blocks any value matching a known pattern. Log lines never contain these values (doc 9, security tests).
 
@@ -473,6 +517,7 @@ Build in this order. Each file may depend only on files above it. This follows t
 | D-20 | Repo layer everywhere or nowhere | Add `repos/` for money, stock, orders, and use Prisma directly in other services only if the team agrees. Do not mix patterns. |
 | D-21 | Mobile E2E tool | Maestro (simpler to run in CI) or Detox |
 | D-22 | Certificate pinning | Yes for production builds, with a rotation plan |
+| D-40 | Repository layout | This repo = backend only; web, mobile, contracts in separate repos (7.0) |
 
 ---
 

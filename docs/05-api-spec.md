@@ -1,6 +1,6 @@
 # 5. API Specification
 
-**Project:** Meda Garage · **Status:** Final draft v1.0 (for review) · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Final draft v1.1 (for review, updated after the doc 10 cross-check) · **Date:** 29 Dec 2026
 **Phase:** P1 for sections 5.2.1 to 5.2.15. P2 paths are reserved in 5.2.16 and return 404 while the feature flag is off.
 **Depends on:** 3. Use Cases, 4. Database · SRS section 2, 3 (NFR-17 to NFR-26, NFR-58, NFR-65)
 **Feeds into:** Controllers and routes (doc 7), function spec (doc 8), API tests (doc 9)
@@ -13,36 +13,40 @@
 
 | Topic | Rule |
 |---|---|
-| Base path | `/api/v1`. Breaking changes need `/api/v2`. |
+| Base path | `/api/v1`. Breaking changes need `/api/v2`. Exception: `/health`, `/ready` and `/version` are at the root, outside the version path, so load balancers and uptime monitors never depend on an API version. |
 | Format | JSON in and out (`application/json`). Uploads use `multipart/form-data` or a signed upload URL. |
 | Time | ISO 8601 in UTC (`2026-12-28T09:30:00Z`). Apps show Addis time (FR-051). |
 | Money | Integer santim fields ending in `Santim`. Example: `"grandTotalSantim": 235296` means 2,352.96 ETB. |
 | IDs | UUID strings. Order numbers are human-readable strings and are used only for lookup by number. |
 | Success envelope | `{ "statusCode": 200, "success": true, "message": "…", "data": { … } }` |
-| Error envelope | `{ "statusCode": 409, "success": false, "message": "…", "errorCode": "OUT_OF_STOCK", "details": [ … ], "requestId": "…" }` |
-| Messages | Short, in English. The app shows the Amharic text from its own string table using `errorCode` (NFR-54). |
-| Language | `Accept-Language: am` or `en`. Affects notification text and error messages only. |
+| Error envelope | `{ "statusCode": 422, "success": false, "message": "…", "errorCode": "INSUFFICIENT_STOCK", "details": [ … ], "requestId": "…" }`. Note: the current code returns `errors: string[]` and no `errorCode` or `requestId` (doc 10, C-07). `details` items are objects `{ field?, rule?, itemId?, message }`, never free text only. |
+| Messages | Short, in English, for developers and logs. The app never shows `message` to users; it shows its own English or Amharic text for the `errorCode` (NFR-54). |
+| Language | `Accept-Language: am` or `en`. Affects notification, SMS and receipt text only. |
 | Pagination | Cursor based: `?limit=20&cursor=…`. Response has `nextCursor` (null at the end). Max `limit` 50. |
 | Filtering and sorting | `?status=placed&sort=-placedAt`. Only fields listed in this doc are allowed. Others return 400. |
 | Field selection | Not used in P1. Each endpoint returns a fixed shape. |
 | Idempotency | Every `POST` that creates money, orders, deliveries, returns or uploads needs an `Idempotency-Key` header (UUID). Same key and same body returns the saved response. Same key and different body returns 422. Keys live 24 hours (doc 4, `IdempotencyKey`). |
 | Versioning | Old mobile versions get a `426 Upgrade Required` with `errorCode: APP_UPDATE_REQUIRED` when below the minimum version (NFR-66). |
 | Timeouts | Client timeout 15 s (NFR-58). Server handles external calls with a 10 s timeout and a retry policy (doc 8). |
-| Request ID | Every request gets `X-Request-Id`. The server echoes it and writes it to every log line (NFR-60). |
-| CORS | Web dashboards only. Exact origins from config, never `*` (same rule as the worksim repo). |
+| Request ID | The server always makes its own `X-Request-Id` (UUID), returns it, and writes it to every log line (NFR-60). A client `X-Request-Id` is kept as `clientRequestId` only if it is a valid UUID; anything else is ignored (stops log injection). |
+| Client IP | Read only through the known proxy hops (`trust proxy` = exact hop count, NFR-72). Never read `X-Forwarded-For` directly. |
+| Caching | Authenticated responses: `Cache-Control: no-store`. Public catalog reads (`/home`, `/catalog/*`, `/parts/*`, `/listings/:id`, `/shops/:id`): `Cache-Control: public, max-age=60` and `ETag` (NFR-73). |
+| Indexing | Every API response has `X-Robots-Tag: noindex` (FR-285). |
+| Body size | Default JSON limit 16 KB. `/rider/sync` and `/shops/me/listings/bulk-update`: 100 KB. Webhooks: raw body, 64 KB. Files never go through the API body; they use signed upload URLs (`/uploads`). |
+| CORS | Web dashboards only. Exact origins from config (`CORS_ORIGINS`), never `*`, also in development. Note: the current code uses `*` in development with credentials and placeholder domains in production (doc 10, C-02). |
 | Rate limits | Per IP and per account. Limits are in 5.4. Response `429` includes `Retry-After` seconds. |
 
 ### 5.1.1 Authentication (decision needed, see 5.6 D-1)
 
-- **Web dashboards (Admin, Finance, Call center, Merchant web):** access and refresh tokens in `httpOnly`, `Secure`, `SameSite=Strict` cookies.
+- **Web dashboards (Admin, Finance, Call center, Merchant web):** access and refresh tokens in `httpOnly`, `Secure`, `SameSite=Strict` cookies. State-changing web requests also send an `X-CSRF-Token` header that must match a non-httpOnly `csrf` cookie (double submit). Missing or wrong: 403 `CSRF_FAILED`.
 - **Mobile apps (Customer, Merchant, Rider):** access token sent as `Authorization: Bearer <token>`. Refresh token is kept in Android Keystore or iOS Keychain (NFR-31) and sent in the body of `POST /auth/refresh`.
-- Access token lifetime: 15 minutes (NFR-19). Refresh token rotates on every use. Reuse of an old refresh token revokes the whole family and signs the user out everywhere (NFR-19, DB `Session.familyId`).
+- Access token: JWT, 15 minutes (NFR-19), algorithm `HS256` pinned on verify, `iss` = `meda-garage-api`, `aud` = `meda-garage-apps`, `kid` header for key rotation. Claims: user id, role list, session id. The current code issues 7-day tokens without these checks (doc 10, C-03, C-04). Refresh token rotates on every use. Reuse of an old refresh token revokes the whole family and signs the user out everywhere (NFR-19, DB `Session.familyId`).
 - Staff roles (Admin, Finance, Call center, Field agent, Super admin) need TOTP MFA before any non-auth endpoint works (FR-033). A session without MFA gets `403 MFA_REQUIRED`.
-- Every protected endpoint checks: (1) token valid, (2) account status is `active`, (3) role grants the action, (4) the resource belongs to the caller or the caller's shop (NFR-21, checklist 2.2). The role check happens on the server every time (FR-035).
+- Every protected endpoint checks: (1) token valid, (2) account status is `active` (read from the database with at most a 30-second cache, so FR-035 and FR-036 work within 60 s), (3) role grants the action, (4) the resource belongs to the caller or the caller's shop (NFR-21, checklist 2.2). The role check happens on the server every time (FR-035).
 
 ### 5.1.2 Public and protected
 
-- **Public:** health, search, product and shop pages, catalog reads, auth flows, legal documents, webhooks (with signature).
+- **Public:** health, search, product and shop pages, catalog reads, auth flows, legal documents, app config, share-page data, webhooks (with signature).
 - **Protected:** everything else. Anonymous users get `401 UNAUTHENTICATED`.
 
 ---
@@ -55,307 +59,327 @@ P2 endpoints are listed at the end. They exist only when their feature flag is o
 ### 5.2.1 Auth and sessions
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | POST | /auth/otp/request | P | UC-01 | FR-001 to FR-006 | P1 |
-| POST | /auth/otp/verify | P | UC-01 | FR-004, FR-007, FR-008 |
-| POST | /auth/register | P (needs verified OTP token) | UC-01 | FR-003, FR-009, FR-010, FR-250, FR-251, FR-257 |
-| POST | /auth/login/password | P | UC-01 | FR-013, FR-024, FR-025 |
-| POST | /auth/login/otp | P | UC-01 | FR-014 |
-| POST | /auth/social/google | P | UC-01 | FR-015, FR-018 |
-| POST | /auth/social/facebook | P | UC-01 | FR-016, FR-018 |
-| POST | /auth/social/link | U | UC-02 | FR-018, FR-019 |
-| DELETE | /auth/social/:provider | U | UC-02 | FR-019 |
-| POST | /auth/refresh | P (refresh token) | UC-01 | NFR-19 |
-| POST | /auth/logout | U | UC-01 | FR-027 |
-| POST | /auth/logout-all | U | UC-02 | FR-028 |
-| POST | /auth/password/forgot | P | UC-02 | FR-021 |
-| POST | /auth/password/reset | P (reset token) | UC-02 | FR-021, FR-022 |
-| POST | /auth/password/change | U | UC-02 | FR-023 |
-| POST | /auth/phone/change/request | U | UC-02 | FR-030 |
-| POST | /auth/phone/change/confirm | U | UC-02 | FR-030 |
-| GET | /auth/sessions | U | UC-02 | FR-029 |
-| DELETE | /auth/sessions/:id | U | UC-02 | FR-029 |
-| GET | /auth/login-history | U | UC-02 | FR-032 |
-| POST | /auth/mfa/totp/setup | M, A, F, G, FA | UC-02 | FR-033, FR-034 |
-| POST | /auth/mfa/totp/verify | M, A, F, G, FA | UC-02 | FR-033, FR-034 |
-| POST | /auth/mfa/totp/disable | M (re-auth) | UC-02 | FR-034 |
+| POST | /auth/otp/verify | P | UC-01 | FR-004, FR-007, FR-008 | P1 |
+| POST | /auth/register | P (needs verified OTP token) | UC-01 | FR-003, FR-009, FR-010, FR-250, FR-251, FR-257 | P1 |
+| POST | /auth/login/password | P | UC-01 | FR-013, FR-024, FR-025 | P1 |
+| POST | /auth/login/otp | P | UC-01 | FR-014 | P1 |
+| POST | /auth/social/google | P | UC-01 | FR-015, FR-018 | P1 |
+| POST | /auth/social/facebook | P | UC-01 | FR-016, FR-018 | P1 |
+| POST | /auth/social/complete | P (social sign-up token) | UC-01 | FR-017 | P1 |
+| POST | /auth/social/link | U | UC-02 | FR-018, FR-019 | P1 |
+| DELETE | /auth/social/:provider | U | UC-02 | FR-019 | P1 |
+| POST | /auth/refresh | P (refresh token) | UC-01 | NFR-19 | P1 |
+| POST | /auth/logout | U | UC-01 | FR-027 | P1 |
+| POST | /auth/logout-all | U | UC-02 | FR-028 | P1 |
+| POST | /auth/password/forgot | P | UC-02 | FR-021 | P1 |
+| POST | /auth/password/reset | P (reset token) | UC-02 | FR-021, FR-022 | P1 |
+| POST | /auth/password/change | U | UC-02 | FR-023 | P1 |
+| POST | /auth/phone/change/request | U | UC-02 | FR-030 | P1 |
+| POST | /auth/phone/change/confirm | U | UC-02 | FR-030 | P1 |
+| GET | /auth/sessions | U | UC-02 | FR-029 | P1 |
+| DELETE | /auth/sessions/:id | U | UC-02 | FR-029 | P1 |
+| GET | /auth/login-history | U | UC-02 | FR-032 | P1 |
+| POST | /auth/mfa/totp/setup | M, A, F, G, FA | UC-02 | FR-033, FR-034 | P1 |
+| POST | /auth/mfa/totp/verify | M, A, F, G, FA | UC-02 | FR-033, FR-034 | P1 |
+| POST | /auth/mfa/totp/disable | M (re-auth) | UC-02 | FR-034 | P1 |
+| POST | /auth/mfa/recovery | P (mfaChallengeToken) | UC-13 | FR-033 | P1 |
+| POST | /auth/mfa/recovery-codes | U (staff, re-auth) | UC-13 | FR-033 | P1 |
 
 ### 5.2.2 Users, profile, addresses, vehicles, privacy
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /users/me | U | UC-02 | FR-038 | P1 |
-| PATCH | /users/me | U | UC-02 | FR-038, FR-050, FR-051 |
-| PUT | /users/me/avatar | U (multipart or signed URL) | UC-02 | FR-039 |
-| DELETE | /users/me/avatar | U | UC-02 | FR-039 |
-| GET | /users/me/consents | U | UC-12 | FR-251 |
-| GET | /users/me/notification-preferences | U | UC-12 | FR-055 to FR-057 |
-| PUT | /users/me/notification-preferences | U | UC-12 | FR-055 to FR-057 |
-| POST | /users/me/deactivate | U | UC-16 | FR-044 |
-| POST | /users/me/reactivate | U (sign-in cancels) | UC-16 | FR-044 |
-| POST | /users/me/data-requests | U | UC-16 | FR-048, FR-262 |
-| GET | /users/me/data-requests/:id | U | UC-16 | FR-262 |
-| POST | /users/me/deletion-requests | U | UC-16 | FR-045 to FR-047 |
-| DELETE | /users/me/deletion-requests/current | U | UC-16 | FR-045 |
-| GET | /users/me/addresses | C | UC-06 | FR-040 |
-| POST | /users/me/addresses | C | UC-06 | FR-040, FR-133 |
-| PATCH | /users/me/addresses/:id | C | UC-06 | FR-040 |
-| DELETE | /users/me/addresses/:id | C | UC-06 | FR-040 |
-| GET | /users/me/vehicles | C | UC-05 | FR-041 |
-| POST | /users/me/vehicles | C | UC-05 | FR-041, FR-042 |
-| PATCH | /users/me/vehicles/:id | C | UC-05 | FR-041, FR-042 |
-| POST | /users/me/vehicles/:id/activate | C | UC-05 | FR-041 |
-| DELETE | /users/me/vehicles/:id | C | UC-05 | FR-041 |
-| GET | /users/me/favourites | U | UC-05 | FR-114 |
-| PUT | /users/me/favourites/:targetType/:id | U | UC-05 | FR-114 |
-| DELETE | /users/me/favourites/:targetType/:id | U | UC-05 | FR-114 |
-| GET | /users/me/recent-searches | U | UC-05 | FR-113 |
-| DELETE | /users/me/recent-searches | U | UC-05 | FR-113 |
+| PATCH | /users/me | U | UC-02 | FR-038, FR-050, FR-051 | P1 |
+| PUT | /users/me/avatar | U (multipart or signed URL) | UC-02 | FR-039 | P1 |
+| DELETE | /users/me/avatar | U | UC-02 | FR-039 | P1 |
+| GET | /users/me/consents | U | UC-12 | FR-251 | P1 |
+| GET | /users/me/notification-preferences | U | UC-12 | FR-055 to FR-057 | P1 |
+| PUT | /users/me/notification-preferences | U | UC-12 | FR-055 to FR-057 | P1 |
+| POST | /users/me/deactivate | U | UC-16 | FR-044 | P1 |
+| POST | /users/me/reactivate | U (sign-in cancels) | UC-16 | FR-044 | P1 |
+| POST | /users/me/data-requests | U | UC-16 | FR-048, FR-262 | P1 |
+| GET | /users/me/data-requests/:id | U | UC-16 | FR-262 | P1 |
+| POST | /users/me/deletion-requests | U | UC-16 | FR-045 to FR-047 | P1 |
+| DELETE | /users/me/deletion-requests/current | U | UC-16 | FR-045 | P1 |
+| GET | /users/me/addresses | C | UC-06 | FR-040 | P1 |
+| POST | /users/me/addresses | C | UC-06 | FR-040, FR-133 | P1 |
+| PATCH | /users/me/addresses/:id | C | UC-06 | FR-040 | P1 |
+| DELETE | /users/me/addresses/:id | C | UC-06 | FR-040 | P1 |
+| GET | /users/me/vehicles | C | UC-05 | FR-041 | P1 |
+| POST | /users/me/vehicles | C | UC-05 | FR-041, FR-042 | P1 |
+| PATCH | /users/me/vehicles/:id | C | UC-05 | FR-041, FR-042 | P1 |
+| POST | /users/me/vehicles/:id/activate | C | UC-05 | FR-041 | P1 |
+| DELETE | /users/me/vehicles/:id | C | UC-05 | FR-041 | P1 |
+| GET | /users/me/favourites | U | UC-05 | FR-114 | P1 |
+| PUT | /users/me/favourites/:targetType/:id | U | UC-05 | FR-114 | P1 |
+| DELETE | /users/me/favourites/:targetType/:id | U | UC-05 | FR-114 | P1 |
+| GET | /users/me/recent-searches | U | UC-05 | FR-113 | P1 |
+| DELETE | /users/me/recent-searches | U | UC-05 | FR-113 | P1 |
 
 ### 5.2.3 Merchant onboarding, shop and staff
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | POST | /shops | U (role merchant) | UC-03 | FR-060, FR-061 | P1 |
-| GET | /shops/me | M | UC-03 | FR-060, FR-061 |
-| PUT | /shops/me/steps/:step | M | UC-03 | FR-061, FR-062, FR-065, FR-067 |
-| POST | /shops/me/submit | M | UC-03 | FR-070, FR-071, FR-253 |
-| PATCH | /shops/me | M | UC-03 | FR-078 |
-| POST | /shops/me/documents | M | UC-03 | FR-064, FR-247 |
-| POST | /shops/me/photos | M | UC-03 | FR-069 |
-| DELETE | /shops/me/photos/:id | M | UC-03 | FR-069 |
-| PUT | /shops/me/hours | M | UC-03 | FR-067, FR-068 |
-| PUT | /shops/me/availability | M | UC-04 | FR-075 |
-| GET | /shops/me/staff | M (owner) | UC-03 | FR-077 |
-| POST | /shops/me/staff | M (owner) | UC-03 | FR-077 |
-| DELETE | /shops/me/staff/:userId | M (owner) | UC-03 | FR-077 |
-| GET | /shops/me/payout-accounts | M (owner) | UC-09 | FR-080 |
-| POST | /shops/me/payout-accounts | M (owner) | UC-09 | FR-080 |
-| PUT | /shops/me/payout-accounts/:id | M (owner, OTP) | UC-09 | FR-080 |
-| GET | /shops/me/dashboard | M | UC-04 | FR-100, FR-101 |
-| GET | /shops/me/statements | M (owner) | UC-15 | FR-103 |
-| GET | /shops/me/statements/export | M (owner) | UC-15 | FR-103 |
-| POST | /field/shops | FA | UC-17 | FR-074 |
-| POST | /field/shops/:id/stock-photos | FA | UC-17 | FR-074 |
-| GET | /admin/shops | A | UC-03 | FR-072 |
-| GET | /admin/shops/:id | A | UC-03 | FR-072, FR-247 |
-| POST | /admin/shops/:id/approve | A | UC-03 | FR-072, FR-079 |
-| POST | /admin/shops/:id/reject | A | UC-03 | FR-072, FR-073 |
-| POST | /admin/shops/:id/request-info | A | UC-03 | FR-072 |
-| POST | /admin/shops/:id/suspend | A | UC-13 | FR-210 |
-| POST | /admin/shops/:id/unsuspend | A | UC-13 | FR-210 |
+| GET | /shops/me | M | UC-03 | FR-060, FR-061 | P1 |
+| PUT | /shops/me/steps/:step | M | UC-03 | FR-061, FR-062, FR-065, FR-067 | P1 |
+| POST | /shops/me/submit | M | UC-03 | FR-070, FR-071, FR-253 | P1 |
+| PATCH | /shops/me | M | UC-03 | FR-078 | P1 |
+| POST | /shops/me/documents | M | UC-03 | FR-064, FR-247 | P1 |
+| POST | /shops/me/photos | M | UC-03 | FR-069 | P1 |
+| DELETE | /shops/me/photos/:id | M | UC-03 | FR-069 | P1 |
+| PUT | /shops/me/hours | M | UC-03 | FR-067, FR-068 | P1 |
+| PUT | /shops/me/availability | M | UC-04 | FR-075 | P1 |
+| GET | /shops/me/staff | M (owner) | UC-03 | FR-077 | P1 |
+| POST | /shops/me/staff | M (owner) | UC-03 | FR-077 | P1 |
+| DELETE | /shops/me/staff/:userId | M (owner) | UC-03 | FR-077 | P1 |
+| GET | /shops/me/payout-accounts | M (owner) | UC-09 | FR-080 | P1 |
+| POST | /shops/me/payout-accounts | M (owner) | UC-09 | FR-080 | P1 |
+| PUT | /shops/me/payout-accounts/:id | M (owner, OTP) | UC-09 | FR-080 | P1 |
+| GET | /shops/me/dashboard | M | UC-04 | FR-100, FR-101 | P1 |
+| GET | /shops/me/statements | M (owner) | UC-15 | FR-103 | P1 |
+| GET | /shops/me/statements/export | M (owner) | UC-15 | FR-103 | P1 |
+| POST | /field/shops | FA | UC-17 | FR-074 | P1 |
+| POST | /field/shops/:id/stock-photos | FA | UC-17 | FR-074 | P1 |
+| GET | /admin/shops | A | UC-03 | FR-072 | P1 |
+| GET | /admin/shops/:id | A | UC-03 | FR-072, FR-247 | P1 |
+| POST | /admin/shops/:id/approve | A | UC-03 | FR-072, FR-079 | P1 |
+| POST | /admin/shops/:id/reject | A | UC-03 | FR-072, FR-073 | P1 |
+| POST | /admin/shops/:id/request-info | A | UC-03 | FR-072 | P1 |
+| POST | /admin/shops/:id/suspend | A | UC-13 | FR-210 | P1 |
+| POST | /admin/shops/:id/unsuspend | A | UC-13 | FR-210 | P1 |
+| GET | /admin/shop-change-requests | A | UC-03 | FR-078 | P1 |
+| POST | /admin/shop-change-requests/:id/decision | A | UC-03 | FR-078 | P1 |
 
 ### 5.2.4 Catalog, listings and stock (merchant)
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /shops/me/listings | M | UC-04 | FR-086, FR-091 | P1 |
-| POST | /shops/me/listings | M | UC-04 | FR-081 to FR-085 |
-| GET | /shops/me/listings/:id | M | UC-04 | FR-096 |
-| PATCH | /shops/me/listings/:id | M | UC-04 | FR-081 to FR-083, FR-097 |
-| POST | /shops/me/listings/:id/publish | M | UC-04 | FR-087 |
-| POST | /shops/me/listings/:id/hide | M | UC-04 | FR-086 |
-| POST | /shops/me/listings/:id/archive | M | UC-04 | FR-086 |
-| POST | /shops/me/listings/:id/restore | M | UC-04 | FR-086 |
-| DELETE | /shops/me/listings/:id | M (only if no orders) | UC-04 | FR-086 |
-| POST | /shops/me/listings/:id/stock-confirm | M | UC-04 | FR-095 |
-| PATCH | /shops/me/listings/:id/stock | M | UC-04 | FR-092, FR-094 |
-| POST | /shops/me/listings/bulk-update | M | UC-04 | FR-090 |
-| POST | /shops/me/listings/import | M (returns job id) | UC-04 | FR-088, FR-089 |
-| GET | /shops/me/listings/import/:jobId | M | UC-04 | FR-088 |
-| GET | /shops/me/listings/import/:jobId/errors.csv | M | UC-04 | FR-088 |
-| POST | /shops/me/listings/:id/photos | M | UC-04 | FR-081, FR-238 |
-| DELETE | /shops/me/listings/:id/photos/:photoId | M | UC-04 | FR-246 |
-| POST | /shops/me/special-offers | M | UC-04 | FR-102 |
-| GET | /shops/me/listings/:id/history | M | UC-04 | FR-096 |
-| POST | /catalog/part-proposals | M | UC-04 | FR-084 |
-| GET | /admin/moderation | A | UC-13 | FR-232 |
-| POST | /admin/moderation/parts/:id/approve | A | UC-13 | FR-084 |
-| POST | /admin/moderation/parts/:id/reject | A | UC-13 | FR-084 |
-| POST | /admin/listings/:id/suspend | A | UC-13 | FR-099 |
-| POST | /admin/listings/:id/restore | A | UC-13 | FR-099 |
-| POST | /admin/fitment/imports | A | UC-13 | FR-122 |
-| GET | /admin/fitment/versions | A | UC-13 | FR-122 |
+| POST | /shops/me/listings | M | UC-04 | FR-081 to FR-085 | P1 |
+| GET | /shops/me/listings/:id | M | UC-04 | FR-096 | P1 |
+| PATCH | /shops/me/listings/:id | M | UC-04 | FR-081 to FR-083, FR-097 | P1 |
+| POST | /shops/me/listings/:id/publish | M | UC-04 | FR-087 | P1 |
+| POST | /shops/me/listings/:id/hide | M | UC-04 | FR-086 | P1 |
+| POST | /shops/me/listings/:id/archive | M | UC-04 | FR-086 | P1 |
+| POST | /shops/me/listings/:id/restore | M | UC-04 | FR-086 | P1 |
+| DELETE | /shops/me/listings/:id | M (only if no orders) | UC-04 | FR-086 | P1 |
+| POST | /shops/me/listings/:id/stock-confirm | M | UC-04 | FR-095 | P1 |
+| PATCH | /shops/me/listings/:id/stock | M | UC-04 | FR-092, FR-094 | P1 |
+| POST | /shops/me/listings/bulk-update | M | UC-04 | FR-090 | P1 |
+| POST | /shops/me/listings/import | M (returns job id) | UC-04 | FR-088, FR-089 | P1 |
+| GET | /shops/me/listings/import/:jobId | M | UC-04 | FR-088 | P1 |
+| GET | /shops/me/listings/import/:jobId/errors.csv | M | UC-04 | FR-088 | P1 |
+| POST | /shops/me/listings/:id/photos | M | UC-04 | FR-081, FR-238 | P1 |
+| DELETE | /shops/me/listings/:id/photos/:photoId | M | UC-04 | FR-246 | P1 |
+| POST | /shops/me/special-offers | M | UC-04 | FR-102 | P1 |
+| GET | /shops/me/listings/:id/history | M | UC-04 | FR-096 | P1 |
+| POST | /catalog/part-proposals | M | UC-04 | FR-084 | P1 |
+| GET | /admin/moderation | A | UC-13 | FR-232 | P1 |
+| POST | /admin/moderation/parts/:id/approve | A | UC-13 | FR-084 | P1 |
+| POST | /admin/moderation/parts/:id/reject | A | UC-13 | FR-084 | P1 |
+| POST | /admin/listings/:id/suspend | A | UC-13 | FR-099 | P1 |
+| POST | /admin/listings/:id/restore | A | UC-13 | FR-099 | P1 |
+| POST | /admin/fitment/imports | A | UC-13 | FR-122 | P1 |
+| GET | /admin/fitment/versions | A | UC-13 | FR-122 | P1 |
 
 ### 5.2.5 Public search and catalog
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /home | P | UC-05 | FR-106 | P1 |
-| GET | /search | P | UC-05 | FR-104 to FR-110, FR-123 |
-| GET | /search/suggestions | P | UC-05 | FR-113 |
-| GET | /catalog/categories | P | UC-05 | FR-106 |
-| GET | /catalog/vehicles/makes | P | UC-05 | FR-107 |
-| GET | /catalog/vehicles/models | P | UC-05 | FR-107 |
-| GET | /parts/:partId | P | UC-05 | FR-117 |
-| GET | /parts/:partId/listings | P | UC-05 | FR-111 |
-| GET | /listings/:id | P | UC-05 | FR-117, FR-118 |
-| GET | /shops/:id | P | UC-05 | FR-058, FR-194 |
-| GET | /shops/:id/listings | P | UC-05 | FR-123 |
-| GET | /shops/:id/reviews | P | UC-11 | FR-192, FR-194, FR-195 |
-| POST | /search-requests | U | UC-05 | FR-116 |
+| GET | /search | P | UC-05 | FR-104 to FR-110, FR-123 | P1 |
+| GET | /search/suggestions | P | UC-05 | FR-113 | P1 |
+| GET | /catalog/categories | P | UC-05 | FR-106 | P1 |
+| GET | /catalog/vehicles/makes | P | UC-05 | FR-107 | P1 |
+| GET | /catalog/vehicles/models | P | UC-05 | FR-107 | P1 |
+| GET | /parts/:partId | P | UC-05 | FR-117 | P1 |
+| GET | /parts/:partId/listings | P | UC-05 | FR-111 | P1 |
+| GET | /listings/:id | P | UC-05 | FR-117, FR-118 | P1 |
+| GET | /shops/:id | P | UC-05 | FR-058, FR-194 | P1 |
+| GET | /shops/:id/listings | P | UC-05 | FR-123 | P1 |
+| GET | /shops/:id/reviews | P | UC-11 | FR-192, FR-194, FR-195 | P1 |
+| POST | /search-requests | U | UC-05 | FR-116 | P1 |
 
 ### 5.2.6 Cart, checkout and customer orders
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /cart | C | UC-06 | FR-126, FR-127 | P1 |
-| PUT | /cart/items/:listingId | C | UC-06 | FR-124, FR-125 |
-| DELETE | /cart/items/:listingId | C | UC-06 | FR-126 |
-| DELETE | /cart | C | UC-06 | FR-126 |
-| POST | /cart/replace-shop | C | UC-06 | FR-125 |
-| POST | /checkout/quote | C | UC-06 | FR-127, FR-128, FR-129, FR-134 |
-| POST | /orders | C (Idempotency-Key) | UC-06 | FR-136, FR-137 |
-| GET | /orders | C | UC-06 | FR-141, FR-154 |
-| GET | /orders/:id | C | UC-06 | FR-154, FR-155 |
-| POST | /orders/:id/cancel | C | UC-06 | FR-138, FR-139 |
-| POST | /orders/:id/reorder | C | UC-06 | FR-145 |
-| GET | /orders/:id/receipt | C | UC-09 | FR-140 |
-| GET | /orders/:id/receipt.pdf | C | UC-09 | FR-140 |
-| GET | /payments/:id | C | UC-06 | FR-135 |
-| POST | /payments/:id/recheck | C | UC-06 | FR-135 |
-| GET | /transactions | C | UC-09 | FR-141 |
-| POST | /promo-codes/validate | C | UC-06 | FR-146 |
-| POST | /orders/:id/rate-merchant | C | UC-11 | FR-192, FR-193 |
-| POST | /orders/:id/rate-rider | C | UC-11 | FR-192, FR-193 |
-| PATCH | /reviews/:id | C | UC-11 | FR-192 |
-| POST | /reports | U | UC-11 | FR-197 |
+| PUT | /cart/items/:listingId | C | UC-06 | FR-124, FR-125 | P1 |
+| DELETE | /cart/items/:listingId | C | UC-06 | FR-126 | P1 |
+| DELETE | /cart | C | UC-06 | FR-126 | P1 |
+| POST | /cart/replace-shop | C | UC-06 | FR-125 | P1 |
+| POST | /checkout/quote | C | UC-06 | FR-127, FR-128, FR-129, FR-134 | P1 |
+| POST | /orders | C (Idempotency-Key) | UC-06 | FR-136, FR-137 | P1 |
+| GET | /orders | C | UC-06 | FR-141, FR-154 | P1 |
+| GET | /orders/:id | C | UC-06 | FR-154, FR-155 | P1 |
+| POST | /orders/:id/cancel | C | UC-06 | FR-138, FR-139 | P1 |
+| POST | /orders/:id/reorder | C | UC-06 | FR-145 | P1 |
+| GET | /orders/:id/receipt | C | UC-09 | FR-140 | P1 |
+| GET | /orders/:id/receipt.pdf | C | UC-09 | FR-140 | P1 |
+| GET | /payments/:id | C | UC-06 | FR-135 | P1 |
+| POST | /payments/:id/recheck | C | UC-06 | FR-135 | P1 |
+| GET | /transactions | C | UC-09 | FR-141 | P1 |
+| POST | /promo-codes/validate | C | UC-06 | FR-146 | P1 |
+| POST | /orders/:id/rate-merchant | C | UC-11 | FR-192, FR-193 | P1 |
+| POST | /orders/:id/rate-rider | C | UC-11 | FR-192, FR-193 | P1 |
+| PATCH | /reviews/:id | C | UC-11 | FR-192 | P1 |
+| POST | /reports | U | UC-11 | FR-197 | P1 |
 
 ### 5.2.7 Merchant orders
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /shop-orders | M | UC-07 | FR-154 | P1 |
-| GET | /shop-orders/:id | M | UC-07 | FR-148, FR-156 |
-| POST | /shop-orders/:id/accept | M | UC-07 | FR-149, FR-152 |
-| POST | /shop-orders/:id/reject | M (reason) | UC-07 | FR-149 |
-| POST | /shop-orders/:id/handed-over | M | UC-08 | FR-153 |
-| POST | /shop-orders/:id/verify-rider-code | M | UC-08 | FR-153 |
-| GET | /shop-orders/:id/slip | M | UC-07 | FR-158 |
-| POST | /shop-returns/:id/respond | M | UC-10 | FR-185 |
-| POST | /shop-reviews/:id/reply | M | UC-11 | FR-195 |
+| GET | /shop-orders/:id | M | UC-07 | FR-148, FR-156 | P1 |
+| POST | /shop-orders/:id/accept | M | UC-07 | FR-149, FR-152 | P1 |
+| POST | /shop-orders/:id/reject | M (reason) | UC-07 | FR-149 | P1 |
+| POST | /shop-orders/:id/handed-over | M | UC-08 | FR-153 | P1 |
+| POST | /shop-orders/:id/verify-rider-code | M | UC-08 | FR-153 | P1 |
+| GET | /shop-orders/:id/slip | M | UC-07 | FR-158 | P1 |
+| POST | /shop-returns/:id/respond | M | UC-10 | FR-185 | P1 |
+| POST | /shop-reviews/:id/reply | M | UC-11 | FR-195 | P1 |
 
 ### 5.2.8 Rider
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /rider/me | R | UC-08 | FR-160 | P1 |
-| POST | /rider/availability | R | UC-08 | FR-161 |
-| GET | /rider/offers | R | UC-08 | FR-162 |
-| POST | /rider/offers/:id/accept | R | UC-08 | FR-162, FR-163 |
-| POST | /rider/offers/:id/decline | R | UC-08 | FR-162 |
-| GET | /rider/jobs/current | R | UC-08 | FR-164 |
-| POST | /rider/jobs/:id/status | R | UC-08 | FR-165, FR-166 |
-| POST | /rider/jobs/:id/delivery-code | R | UC-08 | FR-167 |
-| POST | /rider/jobs/:id/unreachable | R | UC-08 | FR-168 |
-| POST | /rider/jobs/:id/cash | R | UC-09 | FR-169 |
-| POST | /rider/jobs/:id/issues | R (photo optional) | UC-08 | FR-180, FR-181 |
-| POST | /rider/location | R | UC-08 | FR-173, NFR-36 |
-| POST | /rider/sync | R (batch of queued events) | UC-08 | FR-182 |
-| GET | /rider/earnings | R | UC-09 | FR-170 |
-| GET | /rider/cash | R | UC-09 | FR-170, FR-171 |
+| POST | /rider/availability | R | UC-08 | FR-161 | P1 |
+| GET | /rider/offers | R | UC-08 | FR-162 | P1 |
+| POST | /rider/offers/:id/accept | R | UC-08 | FR-162, FR-163 | P1 |
+| POST | /rider/offers/:id/decline | R | UC-08 | FR-162 | P1 |
+| GET | /rider/jobs/current | R | UC-08 | FR-164 | P1 |
+| POST | /rider/jobs/:id/status | R | UC-08 | FR-165, FR-166 | P1 |
+| POST | /rider/jobs/:id/delivery-code | R | UC-08 | FR-167 | P1 |
+| POST | /rider/jobs/:id/unreachable | R | UC-08 | FR-168 | P1 |
+| POST | /rider/jobs/:id/cash | R | UC-09 | FR-169 | P1 |
+| POST | /rider/jobs/:id/issues | R (photo optional) | UC-08 | FR-180, FR-181 | P1 |
+| POST | /rider/location | R | UC-08 | FR-173, NFR-36 | P1 |
+| POST | /rider/sync | R (batch of queued events) | UC-08 | FR-182 | P1 |
+| GET | /rider/earnings | R | UC-09 | FR-170 | P1 |
+| GET | /rider/cash | R | UC-09 | FR-170, FR-171 | P1 |
 
 ### 5.2.9 Dispatch and operations
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /ops/dispatch/board | A (admin_ops role) | UC-08 | FR-174 | P1 |
-| POST | /ops/orders/:id/assign-rider | A (admin_ops) | UC-08 | FR-174 |
-| POST | /ops/orders/:id/reassign-rider | A (admin_ops) | UC-08 | FR-174, FR-176 |
-| POST | /ops/deliveries/:id/unreachable-decision | A (admin_ops) | UC-08 | FR-168 |
-| POST | /ops/deliveries/:id/unlock-code | A (admin_ops) | UC-08 | FR-167 |
-| POST | /ops/orders/:id/override-status | A (admin_ops, reason) | UC-08 | FR-155, FR-166 |
-| POST | /ops/orders/:id/delivery-photo-exception | A (admin_ops) | UC-08 | FR-181 |
-| GET | /admin/riders | A | UC-13 | FR-211 |
-| POST | /admin/riders | A | UC-13 | FR-160 |
-| POST | /admin/riders/:id/approve | A | UC-13 | FR-160, FR-211 |
-| POST | /admin/riders/:id/suspend | A | UC-13 | FR-160, FR-199 |
+| POST | /ops/orders/:id/assign-rider | A (admin_ops) | UC-08 | FR-174 | P1 |
+| POST | /ops/orders/:id/reassign-rider | A (admin_ops) | UC-08 | FR-174, FR-176 | P1 |
+| POST | /ops/deliveries/:id/unreachable-decision | A (admin_ops) | UC-08 | FR-168 | P1 |
+| POST | /ops/deliveries/:id/unlock-code | A (admin_ops) | UC-08 | FR-167 | P1 |
+| POST | /ops/orders/:id/override-status | A (admin_ops, reason) | UC-08 | FR-155, FR-166 | P1 |
+| POST | /ops/orders/:id/delivery-photo-exception | A (admin_ops) | UC-08 | FR-181 | P1 |
+| GET | /admin/riders | A | UC-13 | FR-211 | P1 |
+| POST | /admin/riders | A | UC-13 | FR-160 | P1 |
+| POST | /admin/riders/:id/approve | A | UC-13 | FR-160, FR-211 | P1 |
+| POST | /admin/riders/:id/suspend | A | UC-13 | FR-160, FR-199 | P1 |
 
 ### 5.2.10 Returns, disputes and reviews (admin side)
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | POST | /orders/:id/returns | C (Idempotency-Key) | UC-10 | FR-183, FR-184 | P1 |
-| GET | /returns/:id | C, M, A | UC-10 | FR-186 |
-| POST | /returns/:id/evidence | C, M | UC-10 | FR-183, FR-185 |
-| POST | /returns/:id/dispute | C, M | UC-10 | FR-190 |
-| GET | /admin/returns | A | UC-10 | FR-213 |
-| POST | /admin/returns/:id/decision | A | UC-10 | FR-186, FR-188 |
-| POST | /admin/disputes/:id/decision | A (second decision, final) | UC-10 | FR-190 |
-| POST | /admin/reviews/:id/hide | A | UC-11 | FR-195 |
-| POST | /admin/reviews/:id/approve | A | UC-11 | FR-196 |
-| GET | /admin/reports | A | UC-11 | FR-197 |
-| POST | /admin/reports/:id/action | A | UC-11 | FR-197, FR-199 |
+| GET | /returns/:id | C, M, A | UC-10 | FR-186 | P1 |
+| POST | /returns/:id/evidence | C, M | UC-10 | FR-183, FR-185 | P1 |
+| POST | /returns/:id/dispute | C, M | UC-10 | FR-190 | P1 |
+| GET | /admin/returns | A | UC-10 | FR-213 | P1 |
+| POST | /admin/returns/:id/decision | A | UC-10 | FR-186, FR-188 | P1 |
+| POST | /admin/disputes/:id/decision | A (second decision, final) | UC-10 | FR-190 | P1 |
+| POST | /admin/reviews/:id/hide | A | UC-11 | FR-195 | P1 |
+| POST | /admin/reviews/:id/approve | A | UC-11 | FR-196 | P1 |
+| GET | /admin/reports | A | UC-11 | FR-197 | P1 |
+| POST | /admin/reports/:id/action | A | UC-11 | FR-197, FR-199 | P1 |
 
 ### 5.2.11 Notifications and devices
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /notifications | U | UC-12 | FR-201 | P1 |
-| POST | /notifications/:id/read | U | UC-12 | FR-201 |
-| POST | /notifications/read-all | U | UC-12 | FR-201 |
-| DELETE | /notifications/:id | U | UC-12 | FR-201 |
-| POST | /devices | U (push token) | UC-12 | FR-200 |
-| DELETE | /devices/:id | U | UC-12 | FR-200 |
+| POST | /notifications/:id/read | U | UC-12 | FR-201 | P1 |
+| POST | /notifications/read-all | U | UC-12 | FR-201 | P1 |
+| DELETE | /notifications/:id | U | UC-12 | FR-201 | P1 |
+| POST | /devices | U (push token) | UC-12 | FR-200 | P1 |
+| DELETE | /devices/:id | U | UC-12 | FR-200 | P1 |
 
 ### 5.2.12 Finance
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /finance/cash-reconciliation | F | UC-15 | FR-172, FR-225 | P1 |
-| POST | /finance/cash-deposits | F | UC-15 | FR-172 |
-| GET | /finance/payout-batches | F | UC-15 | FR-226 |
-| POST | /finance/payout-batches | F | UC-15 | FR-226 |
-| POST | /finance/payout-batches/:id/approve | F (second approver above limit) | UC-15 | FR-228 |
-| POST | /finance/payout-batches/:id/export | F | UC-15 | FR-226 |
-| POST | /finance/payout-batches/:id/mark-paid | F | UC-15 | FR-226 |
-| GET | /finance/exceptions | F | UC-15 | FR-144 |
-| POST | /finance/refunds | F or A | UC-15 | FR-188, FR-228 |
-| POST | /finance/refunds/:id/approve | F (four-eyes) | UC-15 | FR-228 |
-| GET | /finance/monthly-commission | F | UC-15 | FR-227 |
-| GET | /finance/ledger | F | UC-15 | NFR-14 |
+| POST | /finance/cash-deposits | F | UC-15 | FR-172 | P1 |
+| GET | /finance/payout-batches | F | UC-15 | FR-226 | P1 |
+| POST | /finance/payout-batches | F | UC-15 | FR-226 | P1 |
+| POST | /finance/payout-batches/:id/approve | F (second approver above limit) | UC-15 | FR-228 | P1 |
+| POST | /finance/payout-batches/:id/export | F | UC-15 | FR-226 | P1 |
+| POST | /finance/payout-batches/:id/mark-paid | F | UC-15 | FR-226 | P1 |
+| GET | /finance/exceptions | F | UC-15 | FR-144 | P1 |
+| POST | /finance/refunds | F or A | UC-15 | FR-188, FR-228 | P1 |
+| POST | /finance/refunds/:id/approve | F (four-eyes) | UC-15 | FR-228 | P1 |
+| GET | /finance/monthly-commission | F | UC-15 | FR-227 | P1 |
+| GET | /finance/ledger | F | UC-15 | NFR-14 | P1 |
 
 ### 5.2.13 Admin, configuration and go/no-go
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /admin/overview | A | UC-13 | FR-209 | P1 |
-| GET | /admin/users | A | UC-13 | FR-210 |
-| GET | /admin/users/:id | A | UC-13 | FR-210 |
-| POST | /admin/users/:id/suspend | A (reason) | UC-13 | FR-199, FR-210 |
-| POST | /admin/users/:id/ban | A (reason) | UC-13 | FR-199 |
-| POST | /admin/users/:id/unlock | A (reason) | UC-13 | FR-026 |
-| POST | /admin/users/:id/reactivate | A (reason) | UC-13 | FR-036 |
-| POST | /admin/users/:id/resend-otp | A (reason) | UC-13 | NFR-70 |
-| POST | /admin/users/:id/reset-sessions | A (reason) | UC-13 | NFR-70 |
-| POST | /admin/users/:id/merge | A (Super admin) | UC-13 | FR-049 |
-| GET | /admin/orders | A | UC-13 | FR-212 |
-| POST | /admin/orders/:id/cancel | A (reason) | UC-13 | FR-212 |
-| POST | /admin/orders/:id/refund | A (reason, four-eyes above limit) | UC-13 | FR-212, FR-228 |
-| GET | /admin/config | A | UC-13 | FR-214 |
-| POST | /admin/config/:key/versions | A (Super admin for fees and commission) | UC-13 | FR-214, FR-215 |
-| GET | /admin/zones | A | UC-13 | FR-233 |
-| POST | /admin/zones | A | UC-13 | FR-233 |
-| PATCH | /admin/zones/:id | A | UC-13 | FR-233, FR-215 |
-| POST | /admin/zones/fee-preview | A | UC-13 | FR-233 |
-| GET | /admin/feature-flags | A | UC-13 | FR-231 |
-| PUT | /admin/feature-flags/:key | A (Super admin) | UC-13 | FR-231 |
-| POST | /admin/announcements | A | UC-13 | FR-230 |
-| GET | /admin/reports/:name | A, F | UC-13 | FR-216 |
-| GET | /admin/reports/:name.csv | A, F | UC-13 | FR-216 |
-| GET | /admin/audit-log | A (read), Super admin (export) | UC-13 | FR-217, FR-218 |
-| GET | /admin/sms-deliveries | A | UC-13 | FR-206 |
-| GET | /admin/go-no-go | A | UC-13 | FR-235 |
-| POST | /admin/surveys/responses | U (in-app) | UC-13 | FR-236 |
-| GET | /admin/jobs/dead-letters | A | UC-13 | NFR-10 |
-| POST | /admin/jobs/dead-letters/:id/retry | A | UC-13 | NFR-10 |
+| GET | /admin/users | A | UC-13 | FR-210 | P1 |
+| GET | /admin/users/:id | A | UC-13 | FR-210 | P1 |
+| POST | /admin/users/:id/suspend | A (reason) | UC-13 | FR-199, FR-210 | P1 |
+| POST | /admin/users/:id/ban | A (reason) | UC-13 | FR-199 | P1 |
+| POST | /admin/users/:id/unlock | A (reason) | UC-13 | FR-026 | P1 |
+| POST | /admin/users/:id/reactivate | A (reason) | UC-13 | FR-036 | P1 |
+| POST | /admin/users/:id/resend-otp | A (reason) | UC-13 | NFR-70 | P1 |
+| POST | /admin/users/:id/reset-sessions | A (reason) | UC-13 | NFR-70 | P1 |
+| POST | /admin/users/:id/merge | A (Super admin) | UC-13 | FR-049 | P1 |
+| GET | /admin/orders | A | UC-13 | FR-212 | P1 |
+| POST | /admin/orders/:id/cancel | A (reason) | UC-13 | FR-212 | P1 |
+| POST | /admin/orders/:id/refund | A (reason, four-eyes above limit) | UC-13 | FR-212, FR-228 | P1 |
+| GET | /admin/config | A | UC-13 | FR-214 | P1 |
+| POST | /admin/config/:key/versions | A (Super admin for fees and commission) | UC-13 | FR-214, FR-215 | P1 |
+| GET | /admin/zones | A | UC-13 | FR-233 | P1 |
+| POST | /admin/zones | A | UC-13 | FR-233 | P1 |
+| PATCH | /admin/zones/:id | A | UC-13 | FR-233, FR-215 | P1 |
+| POST | /admin/zones/fee-preview | A | UC-13 | FR-233 | P1 |
+| GET | /admin/feature-flags | A | UC-13 | FR-231 | P1 |
+| PUT | /admin/feature-flags/:key | A (Super admin) | UC-13 | FR-231 | P1 |
+| POST | /admin/announcements | A | UC-13 | FR-230 | P1 |
+| GET | /admin/reports/:name | A, F | UC-13 | FR-216 | P1 |
+| GET | /admin/reports/:name.csv | A, F | UC-13 | FR-216 | P1 |
+| GET | /admin/audit-log | A (read), Super admin (export) | UC-13 | FR-217, FR-218 | P1 |
+| GET | /admin/sms-deliveries | A | UC-13 | FR-206 | P1 |
+| GET | /admin/go-no-go | A | UC-13 | FR-235 | P1 |
+| POST | /admin/surveys/responses | U (in-app) | UC-13 | FR-236 | P1 |
+| GET | /admin/jobs/dead-letters | A | UC-13 | NFR-10 | P1 |
+| POST | /admin/jobs/dead-letters/:id/retry | A | UC-13 | NFR-10 | P1 |
 
 ### 5.2.14 Call center (assisted orders)
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | GET | /agent/customers/search | G | UC-14 | FR-219, FR-223 | P1 |
-| POST | /agent/customers | G (consent recorded) | UC-14 | FR-221 |
-| POST | /agent/orders | G (Idempotency-Key) | UC-14 | FR-220 |
-| GET | /agent/catalog/search | G | UC-14 | FR-220, FR-223 |
-| GET | /agent/quick-replies | G | UC-14 | FR-224 |
-| POST | /agent/calls | G | UC-14 | FR-222 |
-| GET | /agent/calls | G | UC-14 | FR-222 |
+| POST | /agent/customers | G (consent recorded) | UC-14 | FR-221 | P1 |
+| POST | /agent/orders | G (Idempotency-Key) | UC-14 | FR-220 | P1 |
+| GET | /agent/catalog/search | G | UC-14 | FR-220, FR-223 | P1 |
+| GET | /agent/quick-replies | G | UC-14 | FR-224 | P1 |
+| POST | /agent/calls | G | UC-14 | FR-222 | P1 |
+| GET | /agent/calls | G | UC-14 | FR-222 | P1 |
 
 ### 5.2.15 Webhooks, health and system
 
 | Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
 | POST | /webhooks/telebirr | W (signature, replay check) | UC-06 | FR-135, NFR-26 | P1 |
-| POST | /webhooks/sms-delivery | W (provider signature) | UC-12 | FR-206 |
-| GET | /health | P | — | checklist 2.4 |
-| GET | /ready | P | — | checklist 2.4 |
-| GET | /version | P | — | NFR-66 |
+| POST | /webhooks/sms-delivery | W (provider signature) | UC-12 | FR-206 | P1 |
+| GET | /health | P | — | checklist 2.4 | P1 |
+| GET | /ready | P | — | checklist 2.4 | P1 |
+| GET | /version | P | — | NFR-66 | P1 |
 
 ### 5.2.16 Phase 2 (hidden until feature flags are on)
 
@@ -364,6 +388,65 @@ These paths are reserved. They return `404 NOT_FOUND` while the flag is off. The
 `/services/*`, `/bookings/*`, `/providers/*`, `/escrow/*`, `/warranty/*`, `/fleet/*`, `/orders/:id/installers`, `/orders/merge`. Reserved for FR-263 to FR-283.
 
 ---
+
+### 5.2.17 Added in v1.1 (cross-check, doc 10)
+
+These endpoints were missing for P1 requirements.
+
+| Method | Path | Auth | Use case | FR | Phase |
+|---|---|---|---|---|---|
+| POST | /uploads | U (Idempotency-Key) | UC-04 | FR-238, FR-242 | P1 |
+| POST | /uploads/:id/complete | U (owner) | UC-04 | FR-239, FR-242, FR-245 | P1 |
+| GET | /uploads/:id | U (owner) | UC-04 | FR-242 | P1 |
+| DELETE | /uploads/:id | U (owner) | UC-04 | FR-246 | P1 |
+| GET | /files/:id/link | U (owner) or A | UC-03 | FR-247 (15-minute signed URL for private files) | P1 |
+| GET | /app-config | P | UC-13 | FR-230, FR-231, FR-286, NFR-66 | P1 |
+| GET | /legal/documents | P | UC-01 | FR-258 | P1 |
+| GET | /legal/documents/:kind | P | UC-01 | FR-250, FR-258 | P1 |
+| POST | /users/me/consents | U | UC-01 | FR-252 (re-accept), FR-254 (marketing, location, analytics) | P1 |
+| DELETE | /users/me/consents/:type | U | UC-12 | FR-254, SRS 4.3 withdrawal | P1 |
+| POST | /users/me/email | U | UC-02 | FR-031 | P1 |
+| POST | /users/me/email/verify | P (email token) | UC-02 | FR-031 | P1 |
+| DELETE | /users/me/email | U | UC-02 | FR-031 | P1 |
+| GET | /users/me/blocks | U | UC-11 | FR-057 | P1 |
+| PUT | /users/me/blocks/:userId | U | UC-11 | FR-057 | P1 |
+| DELETE | /users/me/blocks/:userId | U | UC-11 | FR-057 | P1 |
+| GET | /users/me/recently-viewed | U | UC-05 | FR-114 | P1 |
+| GET | /users/me/data-requests/:id/download | U (owner) | UC-16 | FR-048 | P1 |
+| GET | /users/me/reports | U | UC-11 | FR-197 | P1 |
+| GET | /catalog/vin/:vin | P | UC-05 | FR-112 | P1 |
+| GET | /share/listings/:id | P | UC-05 | FR-284 (data for the share page) | P1 |
+| GET | /share/shops/:id | P | UC-05 | FR-284 | P1 |
+| POST | /payments/:id/start | C (owner) | UC-06 | FR-135, D-36 | P1 |
+| GET | /orders/:id/delivery-code | C (buyer only) | UC-08 | FR-288 | P1 |
+| POST | /orders/:id/delivery-code/reissue | C (buyer only) | UC-08 | FR-288 | P1 |
+| GET | /orders/:id/pickup-code | C (buyer only) | UC-06 | FR-287 | P1 |
+| GET | /returns | C | UC-10 | FR-183 | P1 |
+| GET | /shops/me/listings/export | M | UC-04 | FR-091 | P1 |
+| GET | /shop-orders/export | M | UC-04 | FR-091 | P1 |
+| POST | /shop-orders/:id/ready-for-pickup | M | UC-06 | FR-287 | P1 |
+| POST | /shop-orders/:id/pickup-complete | M (customer's code) | UC-06 | FR-287 | P1 |
+| POST | /shop-orders/:id/rate-customer | M | UC-11 | FR-192 | P1 |
+| POST | /shop-returns/:id/received | M | UC-10 | FR-187 | P1 |
+| GET | /shops/me/special-offers | M | UC-04 | FR-102 | P1 |
+| GET | /admin/special-offers | A | UC-13 | FR-102 | P1 |
+| POST | /admin/special-offers/:id/decision | A | UC-13 | FR-102 | P1 |
+| POST | /rider/agreement | R | UC-08 | FR-253 | P1 |
+| GET | /notifications/unread-count | U | UC-12 | FR-208 | P1 |
+| POST | /analytics/events | U or P (consent required) | UC-13 | FR-237 | P1 |
+| POST | /surveys/responses | U | UC-13 | FR-236 (replaces `/admin/surveys/responses`, which was under the admin path but open to all users) | P1 |
+| POST | /admin/users/:id/warn | A (reason) | UC-13 | FR-199 | P1 |
+| POST | /admin/users/:id/unsuspend | A (reason) | UC-13 | FR-210 | P1 |
+| POST | /admin/users/:id/freeze | A (reason) | UC-02 | FR-289 | P1 |
+| GET | /admin/data-requests | A | UC-16 | FR-262 | P1 |
+| GET | /admin/categories | A | UC-13 | FR-214 | P1 |
+| POST | /admin/categories | A | UC-13 | FR-214 | P1 |
+| PATCH | /admin/categories/:id | A | UC-13 | FR-184, FR-214 | P1 |
+| GET | /admin/policies | A | UC-13 | FR-251, FR-252 | P1 |
+| POST | /admin/policies | Super admin | UC-13 | FR-252 (publish a new version) | P1 |
+| POST | /ops/orders/:id/unlock-pickup-code | A (admin_ops) or G | UC-06 | FR-287 | P1 |
+
+Removed: `POST /admin/surveys/responses` (moved to `/surveys/responses`).
 
 ## 5.3 Endpoint detail (key endpoints)
 
@@ -384,8 +467,11 @@ Request:
 }
 ```
 
+Optional field `channel`: `sms` (default) or `voice` (SC-06, only after the 60 s resend timer).
+
 Rules:
 - `phone` is normalised to E.164 (`+251912345678`). Other formats: 400 `INVALID_PHONE`.
+- If the number is locked for OTP (5 wrong codes on any request in 15 minutes, FR-007): 423 `OTP_LOCKED` with `Retry-After`. A new request does not reset the lock.
 - `purpose` is one of `register`, `login`, `reset_password`, `change_phone`, `link_account`, `staff_consent`, `payout_change` (same list as doc 4, `OtpRequest.purpose`).
 - Limits (FR-006): 5 sends per phone per hour and 10 per device per day. Over the limit: 429 `OTP_SEND_LIMIT` with `Retry-After`.
 - Response is the same for a known and an unknown number when `purpose = login` or `reset_password`. This stops number guessing. For `register`, a known number gets 409 `PHONE_ALREADY_REGISTERED` with the Sign In and Forgot password options (FR-012, a decision in SRS language; see D-10 below).
@@ -412,9 +498,9 @@ Request: `{ "otpRequestId": "uuid", "code": "123456" }`.
 
 Rules:
 - Compares the HMAC hash (constant-time compare).
-- Wrong code: `wrongAttempts + 1`. At 5: 423 `OTP_LOCKED` for 15 minutes (FR-007).
+- Wrong code: adds 1 to the **phone's** wrong count (`OtpLock`), not only this request's. At 5 within 15 minutes: the number is locked for 15 minutes for both sending and verifying (FR-007). Asking for a new code does not reset it.
 - Expired (5 minutes): 410 `OTP_EXPIRED`. Used: 410 `OTP_USED`. Each has its own message and offers Resend (FR-008).
-- Success returns a short-lived `verificationToken` (5 minutes, single use). It is used by `/auth/register`, `/auth/login/otp`, `/auth/password/reset`, `/auth/phone/change/confirm`, `/shops/me/payout-accounts` (purpose `payout_change`) and `/field/shops` (purpose `staff_consent`).
+- Success returns a short-lived `verificationToken` (5 minutes, single use), bound to the OTP's **purpose and phone**. Each endpoint below checks both; a token with the wrong purpose gets 401 `VERIFICATION_EXPIRED`. It is used by `/auth/register`, `/auth/login/otp`, `/auth/password/reset`, `/auth/phone/change/confirm`, `/shops/me/payout-accounts` (purpose `payout_change`) and `/field/shops` (purpose `staff_consent`).
 - Wrong code: 401 `INVALID_CODE` with attempts left in `details`. The fifth wrong code returns 423 `OTP_LOCKED`.
 
 Response 200: `{ "data": { "verificationToken": "…", "expiresInSeconds": 300 } }`.
@@ -465,7 +551,9 @@ Rules:
 - Old refresh token is marked used. A new pair is issued in the same family (NFR-19).
 - If a used token is presented again: revoke the whole family, return 401 `SESSION_REUSED`, and write an AuditLog and a security notification.
 - Expired or revoked: 401 `SESSION_EXPIRED`.
-- Concurrency: two requests with the same token. One succeeds. The other is treated as reuse (doc 8, `rotateRefreshToken`). This is covered by a test in doc 9.
+- Retry grace (D-46 proposed): if the same old token comes back from the **same session** within 30 seconds of its rotation (for example, the reply was lost on 3G and the app retried), the server returns the same new pair once instead of treating it as theft.
+- Any older token of the family (two or more rotations ago), or a repeat outside the grace, revokes the whole family (doc 4 `RefreshTokenUse`).
+- Concurrency: two parallel requests with the same token from different sessions or outside the grace: one succeeds, the other is reuse (doc 8, F-09). Covered by tests in doc 9.
 
 ### POST /auth/password/reset
 
@@ -493,13 +581,14 @@ Request:
 
 Rules (all in one database transaction unless noted):
 1. Lock the cart row. If `cartVersion` differs: 409 `CART_CHANGED` with the new cart. The customer confirms again (SC-19).
-2. Re-check each listing: status live, shop open and verified, quantity ≤ available (`quantity − reservedQuantity`). Failure: 409 `OUT_OF_STOCK` or `ITEM_UNAVAILABLE` with the item id.
-3. Recompute prices and fees on the server (FR-083, FR-128, FR-129). Ignore any amount from the client.
+2. Re-check each listing: status live, shop open and verified, quantity ≤ available (`quantity − reservedQuantity`). Failure: 422 `INSUFFICIENT_STOCK` or 409 `ITEM_UNAVAILABLE` with the item id.
+3. Recompute prices, promo and fees on the server (FR-083, FR-128, FR-129, FR-146). Ignore any amount from the client. Copy the commission rate and config version ids onto the order (doc 4, `commissionBpsSnapshot`, `configSnapshot`).
 4. Check delivery zone for the address (FR-131). Outside: 422 `ADDRESS_OUTSIDE_ZONE` and pickup offered.
 5. COD: check COD limit for the customer's history (FR-134). Over: 422 `COD_LIMIT_EXCEEDED`.
 6. Create `Order` (status `awaiting_payment` for Telebirr, `placed` for COD), `OrderItem` rows (copied snapshots), and `Payment` (`pending`). Stock is reserved at creation for both methods, so two buyers cannot pay for the same last unit (decision D-5). Reserved stock is released on payment failure, payment timeout, or cancellation.
 7. Store the key in `IdempotencyKey`. A repeated request with the same key returns the same order (201 again, `Idempotent-Replayed: true` header).
-8. After commit: enqueue notification job (merchant) and, for Telebirr, the payment initiation.
+8. Commit.
+9. After commit: COD — enqueue the merchant notification. Telebirr — call the provider to start the payment, with a 10 s timeout (D-36 proposed). Success: save `providerRef` and return `checkoutUrl`. Failure or timeout: still return 201 with `payment.checkoutUrl: null` and `payment.startError: "PAYMENT_PROVIDER_UNAVAILABLE"`. The app offers "Try again" (`POST /payments/:id/start`) or "Pay on delivery" if COD is allowed. The payment-expiry job cancels the order and releases stock if it is never paid (SC-25).
 
 Response 201:
 ```json
@@ -527,13 +616,13 @@ Response 201:
 }
 ```
 
-Errors: 400 validation; 409 `CART_CHANGED`, `OUT_OF_STOCK`, `ITEM_UNAVAILABLE`, `SHOP_CLOSED`; 422 `ADDRESS_OUTSIDE_ZONE`, `COD_LIMIT_EXCEEDED`, `IDEMPOTENCY_KEY_REUSED`; 423 `ACCOUNT_RESTRICTED` (fake-order block, NFR-27); 429 `ORDER_RATE_LIMIT`; 502 `PAYMENT_PROVIDER_UNAVAILABLE` (order is not created if the provider cannot start the flow).
+Errors: 400 validation; 409 `CART_CHANGED`, `ITEM_UNAVAILABLE`, `SHOP_CLOSED`; 422 `INSUFFICIENT_STOCK`, `ADDRESS_OUTSIDE_ZONE`, `COD_LIMIT_EXCEEDED`, `QUOTE_EXPIRED`, `IDEMPOTENCY_KEY_REUSED`; 423 `ACCOUNT_RESTRICTED` (fake-order block, NFR-27); 429 `ORDER_RATE_LIMIT`. A Telebirr start failure is **not** an error response (see step 9).
 
-Note on the example: 294,120 − 58,824 + 5,000 = 240,296. The discount is 20 percent of 294,120 = 58,824. The displayed discounted price for that line is 235,296 (2,352.96 ETB), which matches the check in SRS section 8, item 7.
+Note on the example (no promo, so `promoDiscountSantim` is 0): 294,120 − 58,824 − 0 + 5,000 = 240,296. The discount is 20 percent of 294,120 = 58,824. The displayed discounted price for that line is 235,296 (2,352.96 ETB), which matches the check in SRS section 8, item 7.
 
 ### POST /shop-orders/:id/accept
 
-**Purpose:** Merchant accepts the order and reserves stock.
+**Purpose:** Merchant accepts the order. Stock is already reserved from placement (D-5); accept does not change it.
 **Auth:** Merchant owner or staff of the shop.
 **Linked:** UC-07. FR-149, FR-152, FR-094, NFR-15, SC-26, SC-27.
 
@@ -551,7 +640,21 @@ Response 200: order with `status: accepted`.
 
 Request: `{ "reason": "out_of_stock" | "closing_soon" | "cannot_deliver" | "other", "note": "optional, max 200" }`.
 
-Rules: `reason` required. Stock not changed. Payment refunded if paid. Buyer notified (FR-200).
+Rules: `reason` required (422 `REASON_REQUIRED` if missing; `other` needs a note of at least 10 characters). The stock reservation is released. Payment refunded if paid. Buyer notified (FR-200).
+
+### POST /uploads and POST /uploads/:id/complete
+
+**Purpose:** One upload flow for every file (avatar, listing and shop photos, licences, return photos, CSV imports). Files never pass through the API body.
+
+Request (`POST /uploads`): `{ "purpose": "listing_photo", "fileName": "brake.jpg", "sizeBytes": 812345, "contentType": "image/jpeg", "checksumSha256": "…" }`.
+
+Rules:
+- Size and type limits per purpose (FR-238). Over the limit: 422 `INVALID_FILE_TYPE` or 422 `FILE_TOO_LARGE` with the limit in `details` (FR-243).
+- Same owner and same checksum already `ready`: returns the existing upload (no duplicate, FR-242).
+- Storage quota (FR-248): at 100 % returns 422 `STORAGE_QUOTA_REACHED`; at 80 % the response includes a warning.
+- Response 201: `{ uploadId, uploadUrl (signed PUT, 15 minutes, resumable), expiresAt }`.
+- `POST /uploads/:id/complete` starts the `upload_process` job: magic-byte check, EXIF and GPS strip (FR-245), virus scan (FR-239), sizes (FR-240). Status moves to `ready` or `rejected`. The app polls `GET /uploads/:id`.
+- A token that expires mid-upload does not break it: the signed URL does not need the access token (FR-244).
 
 ### POST /rider/offers/:id/accept
 
@@ -561,7 +664,7 @@ Rules: `reason` required. Stock not changed. Payment refunded if paid. Buyer not
 
 Rules:
 - Offer must be `sent` and not expired (2 minutes). Expired: 410 `OFFER_EXPIRED`.
-- Atomic: create `Delivery` assignment only if `Delivery.riderId IS NULL` and the rider has no current job (DB-01). Mark other offers for this delivery `withdrawn`.
+- Atomic: the Delivery row already exists (created at merchant accept, status `offered`). Assign with `UPDATE Delivery SET riderId = ? WHERE id = ? AND riderId IS NULL`, and only if the rider has no current job (DB-01). Mark other offers for this delivery `withdrawn`.
 - Loss of the race: 409 `ALREADY_TAKEN` ("already taken", SC-29).
 - Rider with cash over the limit (FR-171): 403 `CASH_LIMIT_REACHED`.
 
@@ -582,8 +685,8 @@ Request: `{ "code": "4821", "clientEventId": "uuid" }`.
 Rules:
 - Only at `arrived_buyer`. Otherwise 409 `INVALID_STEP`.
 - Compare hash. Wrong: `attempts + 1`. At 5: 423 `DELIVERY_CODE_LOCKED`, Ops alerted, unlock needs `/ops/deliveries/:id/unlock-code` (FR-167).
-- Right: order to `delivered`, `deliveredAt` set. Cash step for COD is then required before the job closes (FR-169).
-- The code is never returned in any response, never logged, and never sent to the rider or merchant (FR-167, FR-204).
+- Right: order to `delivered`, `deliveredAt` set, stock consumed (D-37). Cash step for COD is then required before the job closes (FR-169).
+- The code is never returned in any rider or merchant response, never logged, and never sent to the rider or merchant (FR-167, FR-204). Only `GET /orders/:id/delivery-code` (the buyer of that order) returns it (FR-288).
 
 ### POST /rider/jobs/:id/cash
 
@@ -610,15 +713,16 @@ Rules: Changes never affect existing orders (FR-215). `effectiveAt` must be in t
 ### POST /webhooks/telebirr
 
 Rules:
-- Verify signature on the raw body before parsing (NFR-26, same lesson as the worksim repo).
-- Check `providerEventId` is new (`PaymentEvent` unique). Duplicate: 200 with no change (replay-safe).
-- Check timestamp is within 5 minutes, otherwise reject as replay.
+- Verify signature on the raw body before parsing (NFR-26, same lesson as the worksim repo). The algorithm (RSA public key or HMAC) comes from the Telebirr spec (D-27).
+- Dedupe by `providerEventId`: an event that is already **processed** returns 200 with no change. An event that exists but is not processed (an earlier attempt crashed) is processed again. Insert and processing happen in one transaction (doc 8, F-23).
+- Do **not** reject old timestamps. Providers retry for hours with the original timestamp; rejecting them loses real payments. The signature plus the unique event id stop replay. The timestamp is only logged.
+- Before marking a payment paid, confirm it with the provider's status API (do not trust the callback body alone).
 - Paid: payment to `paid`, order to `placed`, stock stays reserved.
 - Failed: payment to `failed`, order to `cancelled`, reserved stock released.
 - Success for an order already cancelled (late payment): create a refund job (SC-25).
 - Always return 200 quickly for valid signatures. Heavy work goes to a job (NFR-10).
 
-Errors: 401 `INVALID_SIGNATURE`. The body is not logged in full.
+Errors: 401 `INVALID_SIGNATURE`. 500 if processing fails (the provider retries). After 5 failed processing attempts for one event, a dead-letter row and an alert are created (NFR-62). The body is not logged in full.
 
 ---
 
@@ -630,13 +734,16 @@ Errors: 401 `INVALID_SIGNATURE`. The body is not logged in full.
 | OTP send per device | 10 per day | 429 `OTP_SEND_LIMIT` |
 | OTP verify per request | 5 wrong codes, then 15 minute lock | 423 `OTP_LOCKED` |
 | Password sign-in per account | 5 failures per 15 minutes, then 15 minute lock | 423 `ACCOUNT_LOCKED` |
-| Password sign-in per IP | 20 per minute | 429 `RATE_LIMITED` |
-| Search | 60 per minute per IP or user | 429 `RATE_LIMITED` |
+| Password sign-in per device | 10 per 15 minutes | 429 `RATE_LIMITED` |
+| Password sign-in per IP (flood guard only) | 300 per minute | 429 `RATE_LIMITED` |
+| Search | 60 per minute per user or device; 1,000 per minute per IP | 429 `RATE_LIMITED` |
 | Order creation per customer | 10 per hour | 429 `ORDER_RATE_LIMIT` |
 | Listing writes per shop | 300 per minute | 429 `RATE_LIMITED` |
 | Bulk import per shop | 5 jobs per day | 429 `RATE_LIMITED` |
 | Uploads per user | 50 per hour | 429 `RATE_LIMITED` |
 | Webhooks | Not limited, signature only | — |
+
+**Carrier-grade NAT (NFR-72):** many Ethiopian mobile users share one public IP. Limits therefore key on account, phone and device first. IP limits are high and only stop floods. The CAPTCHA rule (FR-025) counts failures per device and per account, and per IP only above a high threshold.
 
 Limits live in config, not code (NFR-68 cost control). Counters use the shared store (Redis or the Postgres `Job`/counter table) so limits work across instances (NFR-11).
 
@@ -658,10 +765,14 @@ Limits live in config, not code (NFR-68 cost control). Counters use the shared s
 | 401 | SESSION_REUSED | Old refresh token used again; family revoked |
 | 401 | VERIFICATION_EXPIRED | Verification token expired |
 | 401 | INVALID_CODE | Wrong OTP or delivery code. `details` shows attempts left. |
-| 401 | REPLAY_SUSPECTED | Webhook timestamp outside 5 minutes |
+| 401 | ~~REPLAY_SUSPECTED~~ | Deprecated in v1.1. Old webhook timestamps are not rejected (see webhook rules). |
 | 401 | INVALID_SIGNATURE | Webhook signature failed |
+| 401 | INVALID_SOCIAL_TOKEN | Google or Facebook token failed server-side checks |
+| 401 | MFA_CHALLENGE_EXPIRED | MFA challenge token expired, used, or 5 wrong tries |
 | 403 | FORBIDDEN | Role does not allow the action |
-| 403 | NOT_OWNER | Resource belongs to someone else (returned as 404 when hiding existence) |
+| 403 | ~~NOT_OWNER~~ | Deprecated in v1.1. Never returned. A resource that belongs to someone else always returns 404 `NOT_FOUND`. |
+| 403 | CSRF_FAILED | Web request without a matching CSRF token |
+| 403 | ACCOUNT_FROZEN | Account frozen for a recycled-number review (FR-289) |
 | 403 | ACCOUNT_SUSPENDED | Account suspended or banned, with reason |
 | 403 | MFA_REQUIRED | Staff role without MFA session |
 | 403 | FOUR_EYES_REQUIRED | Needs second approver |
@@ -671,7 +782,7 @@ Limits live in config, not code (NFR-68 cost control). Counters use the shared s
 | 409 | CONFLICT | Generic conflict |
 | 409 | PHONE_ALREADY_REGISTERED | Number exists (register only) |
 | 409 | CART_CHANGED | Cart version changed |
-| 409 | OUT_OF_STOCK | Stock short at checkout or accept |
+| 409 | ~~OUT_OF_STOCK~~ | Deprecated in v1.1. Use 422 `INSUFFICIENT_STOCK`. |
 | 409 | ITEM_UNAVAILABLE | Listing hidden, removed or shop closed |
 | 409 | SHOP_CLOSED | Shop not open for orders |
 | 409 | INVALID_STATE | Order or other state does not allow this step |
@@ -686,6 +797,12 @@ Limits live in config, not code (NFR-68 cost control). Counters use the shared s
 | 410 | OTP_EXPIRED | OTP is older than 5 minutes |
 | 410 | OTP_USED | OTP already used |
 | 422 | IDEMPOTENCY_KEY_REUSED | Same key, different body |
+| 422 | PROMO_INVALID | Promo code unknown, expired or used (returned as a warning in quotes, not as an error on orders) |
+| 409 | PAYMENT_ALREADY_STARTED | `POST /payments/:id/start` when a checkout is already open |
+| 409 | SOCIAL_ALREADY_LINKED | This Google or Facebook account is linked to another user |
+| 413 | PAYLOAD_TOO_LARGE | JSON body over the route limit (16 KB default) |
+| 422 | FILE_TOO_LARGE | Upload size over the purpose limit; `details` has the limit |
+| 422 | STORAGE_QUOTA_REACHED | Shop storage quota full (FR-248) |
 | 422 | INSUFFICIENT_STOCK | Stock short. `details` lists items. |
 | 422 | ADDRESS_OUTSIDE_ZONE | Address outside delivery zones |
 | 422 | COD_LIMIT_EXCEEDED | COD limit for this customer |
@@ -703,6 +820,7 @@ Limits live in config, not code (NFR-68 cost control). Counters use the shared s
 | 423 | ACCOUNT_LOCKED | Too many failed sign-ins |
 | 423 | OTP_LOCKED | Too many wrong OTP codes |
 | 423 | DELIVERY_CODE_LOCKED | Too many wrong delivery codes |
+| 423 | PICKUP_CODE_LOCKED | Too many wrong pickup codes (FR-287) |
 | 423 | ACCOUNT_RESTRICTED | Account blocked from orders (fake-order rules, NFR-27) |
 | 426 | APP_UPDATE_REQUIRED | App version too old (NFR-66) |
 | 428 | CAPTCHA_REQUIRED | Show CAPTCHA first (FR-025) |
@@ -712,10 +830,10 @@ Limits live in config, not code (NFR-68 cost control). Counters use the shared s
 | 502 | PAYMENT_PROVIDER_UNAVAILABLE | Telebirr could not start |
 | 502 | UPSTREAM_ERROR | Other provider failed. Message is generic. |
 | 503 | SMS_UNAVAILABLE | SMS providers down (NFR-08) |
-| 503 | MAINTENANCE | Maintenance mode (FR-230). `details` includes the message. |
+| 503 | MAINTENANCE | Maintenance mode (FR-230). `details` includes the message. Sends `Retry-After`. |
 | 500 | INTERNAL_ERROR | Unexpected. No stack trace or SQL in the response (checklist 6). |
 
-Rules for all errors: no stack trace, no SQL text, no provider internals, no secret, no full phone number in `message` or `details`.
+Rules for all errors: 429 and 503 always send `Retry-After`. No stack trace, no SQL text, no provider internals, no secret, no full phone number in `message` or `details`.
 
 ---
 
@@ -729,6 +847,8 @@ Rules for all errors: no stack trace, no SQL text, no provider internals, no sec
 | D-5 | Stock reserved at order creation for Telebirr | Reserve at creation (see 5.3). Release on payment failure or timeout. |
 | D-11 | Bulk import format | CSV first. XLSX in the same endpoint only if time allows. |
 | D-12 | Cursor format | Opaque base64 of (sort key, id). Hides internal sort fields. |
+| D-36 | Telebirr start when the provider is slow or down | Order created; provider called after commit; `checkoutUrl` may be null; retry with `POST /payments/:id/start`. |
+| D-46 | Refresh retry grace | 30 seconds, same session, once. |
 
 ---
 

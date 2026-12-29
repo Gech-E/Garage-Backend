@@ -1,10 +1,12 @@
 # Meda Garage: Functional & Non-Functional Requirements
 
 **Project:** Meda Garage, a digital marketplace for spare parts, garage services and delivery in Ethiopia
-**Document:** SRS section 2, Requirements · **Version:** 0.1 (draft for review) · **Date:** 8 Dec 2026
+**Document:** SRS section 2, Requirements · **Version:** 0.2 (draft for review) · **Date:** 29 Dec 2026 (v0.1: 8 Dec 2026)
 **Sources:** Meda Garage Proposal & PRD v1.0, Figma screens (Sections 1-8), problem/solution statement, "forgotten features" production checklist
 **Scope decision:** Phase 1 (MVP/pilot, Addis Ababa) = Must/Should/Could items tagged **P1**. Features that appear in the screens but are not in the PRD's Phase 1 are kept and tagged **P2** so they are not lost and not built early.
 **Login decision:** Phone + OTP, phone + password, and Google/Facebook sign-in are all in P1.
+
+**Change log v0.2 (29 Dec 2026, from the cross-check in doc 10):** FR-007 clarified (lock is per number). FR-033 extended to field agents by FR-290. FR-094 changed to match decision D-5 (stock reserved at placement). FR-155 adds `awaiting_payment`, the pickup path and failed delivery. FR-192/FR-193 timing noted (D-38). Wizard step count noted (D-39). New FR-284 to FR-290 and NFR-71 to NFR-74. Totals updated in section 10.
 
 ---
 
@@ -61,7 +63,7 @@ Merchant-first marketplace. Spare-part owners list stock; garages, mechanics and
 | FR-004 | Tapping "Get OTP" sends a 6-digit one-time code by SMS. The code is valid for 5 minutes and single-use. | Must | P1 | UC-01 |
 | FR-005 | The OTP screen shows a resend countdown (60 s). "Resend OTP" is disabled until it ends. | Must | P1 | UC-01 |
 | FR-006 | OTP sends are limited to 5 per number per hour and 10 per device per day; beyond that the user sees a "try again later" message with the wait time. | Must | P1 | UC-01 |
-| FR-007 | After 5 wrong OTP entries the number is blocked from OTP verification for 15 minutes. | Must | P1 | UC-01 |
+| FR-007 | After 5 wrong OTP entries the number is blocked from OTP verification for 15 minutes. The block is per phone number, not per code: asking for a new code does not reset it. | Must | P1 | UC-01 |
 | FR-008 | An expired or already-used OTP is rejected with a distinct message and offers "Resend". | Must | P1 | UC-01 |
 | FR-009 | "Sign Up" is enabled only when: phone verified, password valid, Terms and Privacy Policy accepted (FR-250). | Must | P1 | UC-01 |
 | FR-010 | Passwords must be at least 8 characters with at least one letter and one digit, and cannot be one of the 1,000 most common passwords. The field has a show/hide toggle. | Must | P1 | UC-01 |
@@ -129,6 +131,8 @@ Merchant-first marketplace. Spare-part owners list stock; garages, mechanics and
 
 The "Complete Your Profile" wizard in the design has steps: Business Information → Location & Coverage → Services Offered/Product → Availability → Gallery → Terms & Verification.
 
+> **Note (v0.2, D-39 proposed):** for spare-part suppliers, docs 3 and 6 use **5 steps**: Business information → Location and coverage → Availability → Product and gallery → Agreement. "Services Offered" is P2 only. The step numbers in FR-062 to FR-070 follow the 5-step order.
+
 | ID | Requirement | Priority | Phase | UC |
 |---|---|---|---|---|
 | FR-060 | A newly registered merchant sees a "Complete your profile to start receiving requests" prompt with progress. The shop is not visible to buyers until approved. | Must | P1 | UC-03 |
@@ -170,7 +174,7 @@ The "Complete Your Profile" wizard in the design has steps: Business Information
 | FR-091 | A merchant can export their listings and orders to CSV. | Should | P1 | UC-04 |
 | FR-092 | A merchant can mark a listing out of stock in one tap; it is removed from search results immediately. | Must | P1 | UC-04 |
 | FR-093 | Quantity reaching a merchant-set threshold (default 2) sends a low-stock alert. | Must | P1 | UC-04 |
-| FR-094 | Stock is decremented when a merchant accepts an order and restored if the order is cancelled, rejected or returned. | Must | P1 | UC-06 |
+| FR-094 | ~~Stock is decremented when a merchant accepts an order and restored if the order is cancelled, rejected or returned.~~ **Changed v0.2 (D-5, D-37):** Stock is **reserved** when the order is placed (so two buyers cannot buy the same unit), stays reserved through acceptance, and leaves stock when the order is delivered (or collected, for pickup). A cancel, reject, merchant timeout, failed payment or failed delivery releases the reservation. A returned part that the merchant confirms goes back into stock. | Must | P1 | UC-06 |
 | FR-095 | Listings not updated for 14 days (configurable) prompt the merchant to confirm stock; after 21 days they are auto-hidden until confirmed. | Must | P1 | UC-04 |
 | FR-096 | Each listing records last-updated time and price/quantity history (who, when, before, after). | Should | P1 | UC-04 |
 | FR-097 | Listings under the same part but different options (e.g. tyre size, brand) are variants of one product, each with its own price and stock. | Should | P1 | UC-04 |
@@ -246,7 +250,7 @@ The "Complete Your Profile" wizard in the design has steps: Business Information
 | FR-152 | Acceptance is blocked if stock is insufficient; the merchant is prompted to update stock or reject. | Must | P1 | UC-07 |
 | FR-153 | A merchant confirms hand-over to the rider with the rider's code or by tapping "Handed over". | Must | P1 | UC-08 |
 | FR-154 | Order history lists orders with status, filters (date, status, buyer) and search by order number. | Must | P1 | UC-07 |
-| FR-155 | Order statuses follow: Placed → Accepted/Rejected → Rider assigned → Picked up → Delivered → Completed; side states: Cancelled, Return requested, Returned, Refunded, Disputed. Only allowed transitions are accepted by the API. | Must | P1 | UC-07 |
+| FR-155 | Order statuses follow: (Awaiting payment, Telebirr only) → Placed → Accepted/Rejected → Rider assigned → Picked up → Delivered → Completed. Pickup orders: Accepted → Ready for pickup → Delivered. Side states: Cancelled, Delivery failed, Return requested, Returned, Refunded, Disputed. Only allowed transitions are accepted by the API (full table in doc 4, section 4.4). | Must | P1 | UC-07 |
 | FR-156 | Every status change records actor, timestamp and (for staff actions) reason. | Must | P1 | UC-07 |
 | FR-157 | A merchant whose acceptance rate drops below the configured threshold (80%) receives a warning and Admin sees the metric. | Should | P1 | UC-07 |
 | FR-158 | Merchants can print or share an order slip (order no., items, buyer area) for packing. | Could | P1 | UC-07 |
@@ -298,7 +302,7 @@ The "Complete Your Profile" wizard in the design has steps: Business Information
 | FR-190 | A merchant or buyer who disagrees with the decision can raise a dispute once; Admin's second decision is final. Every step is logged. | Must | P1 | UC-10 |
 | FR-191 | Return and dispute rates are computed on the Admin dashboard (KPI under 5%). | Must | P1 | UC-10 |
 | FR-192 | After delivery the buyer rates the merchant and rider (1-5 stars, optional comment up to 500 chars); the merchant rates the buyer. One review per order per direction; editable for 24 h. | Must | P1 | UC-11 |
-| FR-193 | Only completed orders can be reviewed (verified purchase). | Must | P1 | UC-11 |
+| FR-193 | Only completed orders can be reviewed (verified purchase). **Note v0.2 (D-38 proposed):** "completed" here means delivered or collected. An order becomes `completed` in the database only after the return window, so waiting for that would delay reviews by 24 h and conflict with FR-192 ("after delivery"). | Must | P1 | UC-11 |
 | FR-194 | Average rating and review count are shown; shops with fewer than 5 reviews show "New" instead of a score. | Should | P1 | UC-11 |
 | FR-195 | A merchant can post one public reply to a review. Admin can hide a review that breaks policy; the reviewer is told why. | Should | P1 | UC-11 |
 | FR-196 | Reviews containing phone numbers, links or listed profanity are held for moderation. | Should | P1 | UC-11 |
@@ -388,6 +392,18 @@ The "Complete Your Profile" wizard in the design has steps: Business Information
 | FR-260 | A legal hold flag on a user or order prevents deletion and purge until released by Super Admin. | Should | P1 | UC-16 |
 | FR-261 | The prohibited-items list is linked from the listing form and enforced per FR-098. | Must | P1 | UC-04 |
 | FR-262 | Data export and deletion requests are tracked with request date, due date and completion status. | Must | P1 | UC-16 |
+
+### 2.14a Added in v0.2 (cross-check, doc 10)
+
+| ID | Requirement | Priority | Phase | UC |
+|---|---|---|---|---|
+| FR-284 | A shared link to a listing or a shop opens a web page that shows the name, photo, price (listings) and rating, with Open Graph and Twitter card metadata so chat apps (Telegram, WhatsApp) show a preview. If the app is installed, the link opens the app (Android App Links). Hidden, archived or suspended items show a "no longer available" page with no private data. | Should | P1 | UC-05 |
+| FR-285 | Every public web page has a title, description, canonical URL, `lang` attribute and `hreflang` links for English and Amharic. Staff dashboards and the API are never indexed (`noindex`, `robots.txt`, `X-Robots-Tag`). | Must | P1 | UC-13 |
+| FR-286 | Apps load an app configuration at start: minimum app version, feature flags for the user's city and role, active announcements and maintenance state. Apps cache it and refresh it at least every 15 minutes. | Must | P1 | UC-13 |
+| FR-287 | For a pickup order, the buyer gets a 6-character pickup code. The merchant marks the order ready, then enters the buyer's code to hand over. The order then becomes Delivered. Wrong code 5 times locks the step and needs a call-center override. | Must | P1 | UC-06 |
+| FR-288 | The buyer can see the current delivery code in the order screen and can ask for a new one. A new code replaces the old one, which stops working at once. The code is never shown to the merchant or rider. | Must | P1 | UC-08 |
+| FR-289 | If a person proves (through support) that they now own a phone number used by an older account, the older account is frozen, its sessions are revoked, and the number is released after staff review. Orders, payouts and data of the older account are never transferred to the new person. | Should | P1 | UC-02 |
+| FR-290 | Field-agent accounts must also use TOTP multi-factor authentication (extends FR-033). | Must | P1 | UC-17 |
 
 ### 2.15 Phase 2 requirements (shown in the design, not built in P1)
 
@@ -495,6 +511,10 @@ Targets are for the Phase 1 pilot unless noted. "Verified by" says how the team 
 | NFR-68 | Cost control | SMS, maps and push usage have monthly budgets with alerts at 80%; OTP and notification volumes are monitored for abuse. | Billing alerts |
 | NFR-69 | Testability | A payment sandbox, seed data, test accounts for every role and a staging SMS sink are available. | Staging check |
 | NFR-70 | Supportability | Admin has tools to resend an SMS/OTP, reset a session, unlock an account and replay a failed notification without developer help. | Ops walkthrough |
+| NFR-71 | Accessibility | (Added v0.2, D-48 proposed) Target WCAG 2.2 AA for web and, where it applies, mobile. This adds: target size at least 24×24 px (our 48 dp rule already meets it), focus never hidden behind sticky bars, no need to retype data already entered, and accessible sign-in (paste and password managers allowed in OTP and password fields). | Audit |
+| NFR-72 | Security | (Added v0.2) The API reads the client IP only from the known proxy hops (`trust proxy` set to the exact count). Rate limits use a shared store and key on account, phone and device first, because many Ethiopian mobile users share one public IP (carrier-grade NAT). IP-only limits are set high and only stop floods. | Config review, test |
+| NFR-73 | Security | (Added v0.2) Authenticated API responses send `Cache-Control: no-store`. The API sends `X-Robots-Tag: noindex`. Public catalog reads send `Cache-Control: public, max-age=60` with an `ETag`. | Test |
+| NFR-74 | Security | (Added v0.2) Request logs never include the `Authorization`, `Cookie` or `Set-Cookie` headers, or the body of auth, payment and upload requests. A log sweep test with sentinel secrets proves it. | Automated test |
 
 ---
 
@@ -569,7 +589,7 @@ Each scenario is a test case. "Expected" is what the user and system must do.
 | SC-02 | User presses Back after logout | No private screen is shown; user lands on sign-in; cached pages are cleared | FR-027 |
 | SC-03 | Account suspended while the user is signed in | Signed out within 60 s; message with reason and support contact; open orders are handed to Operations | FR-036 |
 | SC-04 | Role changed during an active session | New permissions apply within 60 s; screens the user can no longer see are closed gracefully | FR-035 |
-| SC-05 | Phone number reassigned by the telecom to a new person | Old account cannot be taken over by OTP alone: sensitive actions (payout change, deletion) need password or staff review | FR-030, FR-080 |
+| SC-05 | Phone number reassigned by the telecom to a new person | Old account cannot be taken over by OTP alone: sensitive actions (payout change, deletion) need password or staff review. The new owner uses the support flow in FR-289 | FR-030, FR-080, FR-289 |
 | SC-06 | OTP SMS never arrives | "Resend" after countdown, option to receive by voice call or contact support; Admin can see the SMS status | FR-005, FR-206 |
 | SC-07 | OTP entered after expiry or reused | Rejected with clear message; new OTP offered; old one stays invalid | FR-008 |
 | SC-08 | User tries to register again with the same phone | No duplicate; offered Sign In or Forgot password | FR-012 |
@@ -751,6 +771,8 @@ People may assume these exist. They are **not** in P1 and must not be built or p
 14. What is the merchant response window and the Admin SLA for disputes?
 15. Who owns the brand, domain, app store accounts and cloud accounts? (Recommended: Meda Garage.)
 
+More open decisions found in the cross-check (D-36 to D-50) are listed in doc 10, section 10.9.
+
 ---
 
 ## 10. Traceability Summary
@@ -758,20 +780,20 @@ People may assume these exist. They are **not** in P1 and must not be built or p
 | Use case | Main requirements |
 |---|---|
 | UC-01 | FR-001 to FR-020, FR-027, FR-037, FR-250 to FR-252, FR-257 |
-| UC-02 | FR-018, FR-019, FR-021 to FR-026, FR-028 to FR-032, FR-034, FR-038 to FR-043, FR-050 to FR-054 |
+| UC-02 | FR-018, FR-019, FR-021 to FR-026, FR-028 to FR-032, FR-034, FR-038 to FR-043, FR-050 to FR-054, FR-289 |
 | UC-03 | FR-060 to FR-080, FR-247, FR-253 |
 | UC-04 | FR-075, FR-076, FR-081 to FR-103, FR-238 to FR-249 |
-| UC-05 | FR-104 to FR-123 |
-| UC-06 | FR-124 to FR-147 |
+| UC-05 | FR-104 to FR-123, FR-284 |
+| UC-06 | FR-124 to FR-147, FR-287 |
 | UC-07 | FR-148 to FR-159 |
-| UC-08 | FR-160 to FR-182 |
+| UC-08 | FR-160 to FR-182, FR-288 |
 | UC-09, UC-15 | FR-140 to FR-144, FR-169 to FR-172, FR-225 to FR-228 |
 | UC-10, UC-11 | FR-183 to FR-199 |
 | UC-12 | FR-055 to FR-057, FR-200 to FR-208 |
-| UC-13 | FR-209 to FR-218, FR-229 to FR-237 |
+| UC-13 | FR-209 to FR-218, FR-229 to FR-237, FR-285, FR-286 |
 | UC-14 | FR-219 to FR-224 |
 | UC-16 | FR-044 to FR-048, FR-234, FR-260, FR-262 |
-| UC-17 | FR-074 |
+| UC-17 | FR-074, FR-290 |
 | UC-18 to UC-20 | FR-263 to FR-283 (P2) |
 
-*Totals: 283 functional requirements (261 tagged P1, 22 tagged P2), 70 non-functional requirements, 50 edge-case scenarios.*
+*Totals (v0.2): 290 functional requirements (268 tagged P1, 22 tagged P2), 74 non-functional requirements, 50 edge-case scenarios.*
