@@ -1,6 +1,6 @@
 # 6. Frontend: UI, Pages and Components
 
-**Project:** Meda Garage · **Status:** Final draft v1.0 (for review) · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Final draft v1.2 (for review, updated with owner decision D-39: 3-step merchant wizard) · **Date:** 29 Dec 2026
 **Phase:** P1 for the screens in 6.4.1 to 6.4.4 and the components in 6.7. P2 screens are in 6.4.5 and are not built in P1.
 **Depends on:** 3. Use Cases, 5. API · SRS section 2 and section 8 (design vs PRD problems)
 **Feeds into:** 7. Folder structure, 8. Function spec (frontend hooks), 9. Test plan (frontend)
@@ -124,126 +124,139 @@ Routes are web routes for the admin dashboard. Mobile screens use the same names
 ### 6.4.1 Customer app
 
 | Screen key | Route | Access | UC | Notes | Phase |
+|---|---|---|---|---|---|
 | splash | `/` | Public | UC-01 | Language choice on first run (FR-050) | P1 |
-| signin | `/sign-in` | Public | UC-01 | Phone + password, OTP option, Google, Facebook |
-| otp | `/sign-in/otp` | Public | UC-01 | 6 boxes, SMS auto-fill, 60 s resend timer |
-| register | `/sign-up` | Public | UC-01 | Name, phone, role (Customer or Supplier), password, consents |
-| consent-blocking | `/terms-update` | Signed in | UC-01 | Blocking re-accept screen (FR-252) |
-| forgot | `/password/forgot` | Public | UC-02 | Sends OTP |
-| reset | `/password/reset` | Public (token) | UC-02 | New password |
-| home | `/home` | Public | UC-05 | Category tiles, special offers, top-rated parts |
-| search | `/search?q=` | Public | UC-05 | Results, filters, sort, vehicle chip |
-| filters | sheet on search | Public | UC-05 | FR-107 |
-| vehicle-picker | sheet | Customer | UC-05 | Saved vehicles, "one-off vehicle" |
-| product | `/parts/:id` | Public | UC-05 | Tabs: Detail, Features, Warranty (return policy in P1), Reviews |
-| compare | `/parts/:id/compare` | Public | UC-05 | Same part across shops |
-| shop | `/shops/:id` | Public | UC-05 | Phone and exact address only after acceptance (FR-058) |
-| cart | `/cart` | Customer | UC-06 | One shop only (FR-125) |
-| checkout | `/checkout` | Customer | UC-06 | Address, delivery or pickup, payment, summary |
-| address-edit | `/addresses/new` | Customer | UC-06 | Map pin, landmark |
-| payment-status | `/payments/:id` | Customer | UC-06 | Paid, Failed, Pending (FR-135) |
-| order-success | `/orders/:id/created` | Customer | UC-06 | "Order successfully created" (FR-137) |
-| orders | `/orders` | Customer | UC-06 | Filters by status and date |
-| order-detail | `/orders/:id` | Customer | UC-06, UC-08 | Timeline, rider contact, delivery code (buyer only) |
-| receipt | `/orders/:id/receipt` | Customer | UC-09 | PDF or image share |
-| return-new | `/orders/:id/return` | Customer | UC-10 | Reason, 1 to 5 photos |
-| review | `/orders/:id/review` | Customer | UC-11 | Merchant and rider ratings |
-| favourites | `/favourites` | Customer | UC-05 | Parts and shops |
-| addresses | `/settings/addresses` | Customer | UC-06 | Address book |
-| vehicles | `/settings/vehicles` | Customer | UC-05 | Saved vehicles |
-| notifications | `/notifications` | Signed in | UC-12 | Unread badge |
-| settings | `/settings` | Signed in | UC-02 | Account, security, language, theme, notifications |
-| security | `/settings/security` | Signed in | UC-02 | Change password, phone, sessions, login history, MFA (optional) |
-| sessions | `/settings/sessions` | Signed in | UC-02 | Device list, revoke (FR-029) |
-| privacy | `/settings/privacy` | Signed in | UC-16 | Export, delete account (FR-044 to FR-048) |
-| legal | `/legal/:doc` | Public | UC-01 | Terms, Privacy, Returns, Prohibited items (FR-258) |
-| help | `/help` | Public | — | FAQ, call center, chat-less (NFR-53) |
-| offline | overlay | All | — | Banner and cached views |
-| maintenance | full screen | All | — | FR-230 |
-| update-required | full screen | All | — | APP_UPDATE_REQUIRED (NFR-66) |
-| not-found | `*` | Public | — | Useful page with search and home link |
+| signin | `/sign-in` | Public | UC-01 | Phone + password, OTP option, Google, Facebook | P1 |
+| otp | `/sign-in/otp` | Public | UC-01 | 6 boxes, SMS auto-fill, 60 s resend timer | P1 |
+| register | `/sign-up` | Public | UC-01 | Name, phone, role (Customer or Supplier), password, consents | P1 |
+| consent-blocking | `/terms-update` | Signed in | UC-01 | Blocking re-accept screen (FR-252) | P1 |
+| forgot | `/password/forgot` | Public | UC-02 | Sends OTP | P1 |
+| reset | `/password/reset` | Public (token) | UC-02 | New password | P1 |
+| home | `/home` | Public | UC-05 | Category tiles, special offers, top-rated parts | P1 |
+| search | `/search?q=` | Public | UC-05 | Results, filters, sort, vehicle chip | P1 |
+| filters | sheet on search | Public | UC-05 | FR-107 | P1 |
+| vehicle-picker | sheet | Customer | UC-05 | Saved vehicles, "one-off vehicle" | P1 |
+| part | `/parts/:id` | Public | UC-05 | The catalog part with all shops that sell it (`GET /parts/:id`) | P1 |
+| product | `/listings/:id` | Public | UC-05 | One shop's offer. Tabs: Detail, Features, Warranty (return policy in P1), Reviews. Data: `GET /listings/:id` | P1 |
+| compare | `/parts/:id/compare` | Public | UC-05 | Same part across shops | P1 |
+| shop | `/shops/:id` | Public | UC-05 | Phone and exact address only after acceptance (FR-058) | P1 |
+| cart | `/cart` | Customer | UC-06 | One shop only (FR-125) | P1 |
+| checkout | `/checkout` | Customer | UC-06 | Address, delivery or pickup, payment, summary | P1 |
+| address-edit | `/addresses/new` | Customer | UC-06 | Map pin, landmark | P1 |
+| payment-status | `/payments/:id` | Customer | UC-06 | Paid, Failed, Pending (FR-135) | P1 |
+| order-success | `/orders/:id/created` | Customer | UC-06 | "Order successfully created" (FR-137) | P1 |
+| orders | `/orders` | Customer | UC-06 | Filters by status and date | P1 |
+| order-detail | `/orders/:id` | Customer | UC-06, UC-08 | Timeline, rider contact, delivery code (buyer only) | P1 |
+| receipt | `/orders/:id/receipt` | Customer | UC-09 | PDF or image share | P1 |
+| return-new | `/orders/:id/return` | Customer | UC-10 | Reason, 1 to 5 photos | P1 |
+| review | `/orders/:id/review` | Customer | UC-11 | Merchant and rider ratings | P1 |
+| favourites | `/favourites` | Customer | UC-05 | Parts and shops | P1 |
+| addresses | `/settings/addresses` | Customer | UC-06 | Address book | P1 |
+| vehicles | `/settings/vehicles` | Customer | UC-05 | Saved vehicles | P1 |
+| notifications | `/notifications` | Signed in | UC-12 | Unread badge | P1 |
+| settings | `/settings` | Signed in | UC-02 | Account, security, language, theme, notifications | P1 |
+| security | `/settings/security` | Signed in | UC-02 | Change password, phone, sessions, login history, MFA (optional) | P1 |
+| sessions | `/settings/sessions` | Signed in | UC-02 | Device list, revoke (FR-029) | P1 |
+| privacy | `/settings/privacy` | Signed in | UC-16 | Export, delete account (FR-044 to FR-048) | P1 |
+| legal | `/legal/:doc` | Public | UC-01 | Terms, Privacy, Returns, Prohibited items (FR-258) | P1 |
+| help | `/help` | Public | — | FAQ, call center, chat-less (NFR-53) | P1 |
+| offline | overlay | All | — | Banner and cached views | P1 |
+| maintenance | full screen | All | — | FR-230 | P1 |
+| update-required | full screen | All | — | APP_UPDATE_REQUIRED (NFR-66) | P1 |
+| not-found | `*` | Public | — | Useful page with search and home link | P1 |
+| delivery-code | `/orders/:id/code` | Customer (buyer) | UC-08 | Shows the 4-digit delivery code (FR-167), "Send again by SMS" (FR-288) | P1 |
+| pickup-code | `/orders/:id/pickup` | Customer (buyer) | UC-06 | Pickup code and shop address after `ready_for_pickup` (FR-287) | P1 |
+| blocked-users | `/settings/blocked` | Signed in | UC-11 | List and unblock (FR-057) | P1 |
+| email | `/settings/email` | Signed in | UC-02 | Add, verify, remove email (FR-031) | P1 |
+| consents | `/settings/consents` | Signed in | UC-16 | Marketing, location, analytics switches; withdraw any time (FR-254) | P1 |
+| my-reports | `/settings/reports` | Signed in | UC-11 | Status of my reports (FR-197) | P1 |
+| returns | `/returns` | Customer | UC-10 | My returns and their status (FR-183) | P1 |
+| recently-viewed | `/recent` | Customer | UC-05 | FR-114 | P1 |
+| social-complete | `/sign-up/social` | Public (social token) | UC-01 | Phone + OTP after Google or Facebook sign-up (FR-017) | P1 |
+| account-frozen | full screen | Signed in | UC-02 | Recycled-number review message and support (FR-289) | P1 |
 
 ### 6.4.2 Merchant app
 
 | Screen key | Route | Access | UC | Notes | Phase |
+|---|---|---|---|---|---|
 | merchant-signup | role = Supplier | Public | UC-03 | Same as customer register, role preselected | P1 |
-| onboard-1 | `/onboard/business` | Merchant | UC-03 | Business name, TIN, owner name, phone, licence upload |
-| onboard-2 | `/onboard/location` | Merchant | UC-03 | Address, sub-city, woreda, map pin, pickup and delivery toggle |
-| onboard-3 | `/onboard/availability` | Merchant | UC-03 | Days (unique), hours, urgent toggle, "24 hours" option. For suppliers the field is "Maximum orders per day". |
-| onboard-4 | `/onboard/product` | Merchant | UC-03 | First spare part (name, price, discount, photo) and at least one shop photo, up to 10 (FR-069) |
-| onboard-5 | `/onboard/agreement` | Merchant | UC-03 | Scroll to end, tick, Complete |
-| pending | `/onboard/pending` | Merchant | UC-03 | "We will review within X hours", resubmit if rejected |
-| dashboard | `/dashboard` | Merchant | UC-04 | Quick stats (Today, Week, Month), availability toggle, added parts |
-| new-orders | `/orders/new` | Merchant | UC-07 | Countdown per order |
-| order-detail | `/orders/:id` | Merchant | UC-07, UC-08 | Accept, reject with reason, handed over, rider code |
-| orders | `/orders` | Merchant | UC-07 | History with filters and search by order number |
-| listings | `/parts` | Merchant | UC-04 | List, search, filters, bulk actions |
-| part-new | `/parts/new` | Merchant | UC-04 | Photo-first entry (FR-085) |
-| part-edit | `/parts/:id/edit` | Merchant | UC-04 | Version field, history |
-| bulk-import | `/parts/import` | Merchant | UC-04 | Upload, row report, fix-and-retry file |
-| stock-alerts | `/parts/stock` | Merchant | UC-04 | Low stock, stale stock (FR-093, FR-095) |
-| returns | `/returns` | Merchant | UC-10 | Respond within 12 h |
-| reviews | `/reviews` | Merchant | UC-11 | Reply once |
-| statements | `/statements` | Merchant | UC-15 | Period, CSV and PDF (FR-103) |
-| payouts | `/payouts` | Merchant | UC-09 | Payout account, hold notice |
-| staff | `/settings/staff` | Owner | UC-03 | Staff list, add, remove |
-| shop-settings | `/settings/shop` | Merchant | UC-03 | Edit details, re-verify notice (FR-078) |
-| notifications | `/notifications` | Merchant | UC-12 | Same centre as customer |
-| settings | `/settings` | Merchant | UC-02 | Same as customer, plus MFA (FR-034) |
+| onboard-1 | `/onboard/business` | Merchant | UC-03 | Step 1 of 3. Business name, TIN, owner name, phone (prefilled), optional email, licence upload | P1 |
+| onboard-2 | `/onboard/shop` | Merchant | UC-03 | Step 2 of 3. Map pin first (fills address), sub-city, woreda, pickup and delivery toggle; working hours pre-filled Mon–Sat 08:30–18:00 with "Change" link (unique days, "24 hours", urgent toggle); one shop photo | P1 |
+| onboard-3 | `/onboard/review` | Merchant | UC-03 | Step 3 of 3. Summary with "Edit" links, Merchant Agreement (scroll to end, tick), Complete | P1 |
+| pending | `/onboard/pending` | Merchant | UC-03 | "We will review within X hours", resubmit if rejected. Shows "Add your first part" so the merchant can list parts while waiting | P1 |
+| dashboard | `/dashboard` | Merchant | UC-04 | Quick stats (Today, Week, Month), availability toggle, added parts | P1 |
+| new-orders | `/orders/new` | Merchant | UC-07 | Countdown per order | P1 |
+| order-detail | `/orders/:id` | Merchant | UC-07, UC-08 | Accept, reject with reason, handed over, rider code | P1 |
+| orders | `/orders` | Merchant | UC-07 | History with filters and search by order number | P1 |
+| listings | `/parts` | Merchant | UC-04 | List, search, filters, bulk actions | P1 |
+| part-new | `/parts/new` | Merchant | UC-04 | Photo-first entry (FR-085) | P1 |
+| part-edit | `/parts/:id/edit` | Merchant | UC-04 | Version field, history | P1 |
+| bulk-import | `/parts/import` | Merchant | UC-04 | Upload, row report, fix-and-retry file | P1 |
+| stock-alerts | `/parts/stock` | Merchant | UC-04 | Low stock, stale stock (FR-093, FR-095) | P1 |
+| returns | `/returns` | Merchant | UC-10 | Respond within 12 h | P1 |
+| reviews | `/reviews` | Merchant | UC-11 | Reply once | P1 |
+| statements | `/statements` | Merchant | UC-15 | Period, CSV and PDF (FR-103) | P1 |
+| payouts | `/payouts` | Merchant | UC-09 | Payout account, hold notice | P1 |
+| staff | `/settings/staff` | Owner | UC-03 | Staff list, add, remove | P1 |
+| shop-settings | `/settings/shop` | Merchant | UC-03 | Edit details, re-verify notice (FR-078) | P1 |
+| notifications | `/notifications` | Merchant | UC-12 | Same centre as customer | P1 |
+| settings | `/settings` | Merchant | UC-02 | Same as customer, plus MFA (FR-034) | P1 |
 
 ### 6.4.3 Rider app
 
 | Screen key | Route | Access | UC | Notes | Phase |
+|---|---|---|---|---|---|
 | rider-signin | `/sign-in` | Rider | UC-08 | Phone + password, OTP (staff rules apply if MFA on) | P1 |
-| rider-home | `/home` | Rider | UC-08 | Online or offline switch, earnings today, cash held |
-| offer | sheet over home | Rider | UC-08 | 2-minute countdown, accept or decline |
-| job | `/jobs/current` | Rider | UC-08 | Map, pickup, drop, steps, navigation buttons |
-| job-handover | step on job | Rider | UC-08 | Merchant hand-over or rider code (FR-153, FR-166) |
-| job-code | step on job | Rider | UC-08 | 4-digit delivery code, lock after 5 wrong |
-| job-cash | step on job | Rider | UC-09 | COD collected amount, reason if different |
-| job-unreachable | sheet | Rider | UC-08 | After 10 minutes and 3 logged calls |
-| job-issue | sheet | Rider | UC-08 | Issue type, optional photo |
-| earnings | `/earnings` | Rider | UC-09 | Today, week, completed jobs |
-| cash | `/cash` | Rider | UC-09 | Cash held, limit, deposit history |
-| queue | banner | Rider | UC-08 | "3 updates waiting to sync" (FR-182) |
-| location-indicator | persistent banner | Rider | UC-08 | "Your location is shared while you are online" (FR-173) |
-| notifications | `/notifications` | Rider | UC-12 | |
-| settings | `/settings` | Rider | UC-02 | Same as customer |
+| rider-home | `/home` | Rider | UC-08 | Online or offline switch, earnings today, cash held | P1 |
+| offer | sheet over home | Rider | UC-08 | 2-minute countdown, accept or decline | P1 |
+| job | `/jobs/current` | Rider | UC-08 | Map, pickup, drop, steps, navigation buttons | P1 |
+| job-handover | step on job | Rider | UC-08 | Merchant hand-over or rider code (FR-153, FR-166) | P1 |
+| job-code | step on job | Rider | UC-08 | 4-digit delivery code, lock after 5 wrong | P1 |
+| job-cash | step on job | Rider | UC-09 | COD collected amount, reason if different | P1 |
+| job-unreachable | sheet | Rider | UC-08 | After 10 minutes and 3 logged calls | P1 |
+| job-issue | sheet | Rider | UC-08 | Issue type, optional photo | P1 |
+| earnings | `/earnings` | Rider | UC-09 | Today, week, completed jobs | P1 |
+| cash | `/cash` | Rider | UC-09 | Cash held, limit, deposit history | P1 |
+| queue | banner | Rider | UC-08 | "3 updates waiting to sync" (FR-182) | P1 |
+| location-indicator | persistent banner | Rider | UC-08 | "Your location is shared while you are online" (FR-173) | P1 |
+| notifications | `/notifications` | Rider | UC-12 |  | P1 |
+| settings | `/settings` | Rider | UC-02 | Same as customer | P1 |
 
 ### 6.4.4 Admin, finance, ops and call center (web)
 
 | Screen key | Route | Role | UC | Notes | Phase |
+|---|---|---|---|---|---|
 | admin-login | `/login` | All staff | UC-13 | Password, then TOTP step (FR-033) | P1 |
-| mfa-setup | `/mfa/setup` | All staff | UC-13 | Shows recovery codes once |
-| overview | `/` | Admin | UC-13 | Orders today, GMV, merchants, acceptance, delivery time, disputes, rating (FR-209) |
-| merchants | `/merchants` | Admin | UC-03 | Queue by status, approve, reject, request info |
-| merchant-detail | `/merchants/:id` | Admin | UC-03 | Documents (signed URLs), TIN duplicate flag |
-| riders | `/riders` | Admin | UC-13 | Create, approve, suspend |
-| orders | `/orders` | Admin, Ops | UC-13 | Search, status, cancel, refund (reason) |
-| dispatch | `/dispatch` | Ops | UC-08 | Unassigned orders, riders on map, assign and reassign |
-| disputes | `/disputes` | Admin | UC-10 | SLA timers, overdue first (FR-213) |
-| moderation | `/moderation` | Admin | UC-13 | Parts, photos, reviews, reports (FR-232) |
-| users | `/users` | Admin | UC-13 | Search, status, unlock, reason |
-| user-detail | `/users/:id` | Admin | UC-13 | Audit of this user, sessions |
-| config | `/config` | Admin, Super admin | UC-13 | Versioned settings with effective date (FR-214, FR-215) |
-| zones | `/zones` | Admin | UC-13 | Draw polygon, fee preview (FR-233) |
-| feature-flags | `/flags` | Super admin | UC-13 | P2 flags per city and role (FR-231) |
-| announcements | `/announcements` | Admin | UC-13 | Banner, maintenance (FR-230) |
-| fitment | `/fitment` | Admin | UC-13 | Import CSV, versions, corrections (FR-122) |
-| reports | `/reports` | Admin, Finance | UC-13, UC-15 | Filters and CSV (FR-216) |
-| audit | `/audit` | Admin (read), Super admin (export) | UC-13 | Searchable log (FR-217) |
-| sms | `/sms` | Admin | UC-13 | Failed SMS report, resend (NFR-70) |
-| go-no-go | `/go-no-go` | Admin | UC-13 | 7 metrics vs targets, updated daily (FR-235) |
-| jobs | `/jobs` | Super admin | UC-13 | Dead letters, retry (NFR-10) |
-| finance-recon | `/finance/reconciliation` | Finance | UC-15 | Daily cash per rider (FR-225) |
-| finance-deposits | `/finance/deposits` | Finance | UC-15 | Record deposit (FR-172) |
-| finance-payouts | `/finance/payouts` | Finance | UC-15 | Batch, approve (four-eyes), export, mark paid |
-| finance-refunds | `/finance/refunds` | Finance | UC-15 | Queue, four-eyes, exceptions |
-| finance-commission | `/finance/commission` | Finance | UC-15 | Monthly per merchant |
-| agent-search | `/agent` | Call center | UC-14 | Find by phone, name, order number |
-| agent-order | `/agent/orders/new` | Call center | UC-14 | Assisted order |
-| agent-calls | `/agent/calls` | Call center | UC-14 | Call log and notes |
-| field-shop | `/field/shops/new` | Field agent | UC-17 | Create merchant draft, OTP consent, photos |
+| mfa-setup | `/mfa/setup` | All staff | UC-13 | Shows recovery codes once | P1 |
+| overview | `/` | Admin | UC-13 | Orders today, GMV, merchants, acceptance, delivery time, disputes, rating (FR-209) | P1 |
+| merchants | `/merchants` | Admin | UC-03 | Queue by status, approve, reject, request info | P1 |
+| merchant-detail | `/merchants/:id` | Admin | UC-03 | Documents (signed URLs), TIN duplicate flag | P1 |
+| riders | `/riders` | Admin | UC-13 | Create, approve, suspend | P1 |
+| orders | `/orders` | Admin, Ops | UC-13 | Search, status, cancel, refund (reason) | P1 |
+| dispatch | `/dispatch` | Ops | UC-08 | Unassigned orders, riders on map, assign and reassign | P1 |
+| disputes | `/disputes` | Admin | UC-10 | SLA timers, overdue first (FR-213) | P1 |
+| moderation | `/moderation` | Admin | UC-13 | Parts, photos, reviews, reports (FR-232) | P1 |
+| users | `/users` | Admin | UC-13 | Search, status, unlock, reason | P1 |
+| user-detail | `/users/:id` | Admin | UC-13 | Audit of this user, sessions | P1 |
+| config | `/config` | Admin, Super admin | UC-13 | Versioned settings with effective date (FR-214, FR-215) | P1 |
+| zones | `/zones` | Admin | UC-13 | Draw polygon, fee preview (FR-233) | P1 |
+| feature-flags | `/flags` | Super admin | UC-13 | P2 flags per city and role (FR-231) | P1 |
+| announcements | `/announcements` | Admin | UC-13 | Banner, maintenance (FR-230) | P1 |
+| fitment | `/fitment` | Admin | UC-13 | Import CSV, versions, corrections (FR-122) | P1 |
+| reports | `/reports` | Admin, Finance | UC-13, UC-15 | Filters and CSV (FR-216) | P1 |
+| audit | `/audit` | Admin (read), Super admin (export) | UC-13 | Searchable log (FR-217) | P1 |
+| sms | `/sms` | Admin | UC-13 | Failed SMS report, resend (NFR-70) | P1 |
+| go-no-go | `/go-no-go` | Admin | UC-13 | 7 metrics vs targets, updated daily (FR-235) | P1 |
+| jobs | `/jobs` | Super admin | UC-13 | Dead letters, retry (NFR-10) | P1 |
+| finance-recon | `/finance/reconciliation` | Finance | UC-15 | Daily cash per rider (FR-225) | P1 |
+| finance-deposits | `/finance/deposits` | Finance | UC-15 | Record deposit (FR-172) | P1 |
+| finance-payouts | `/finance/payouts` | Finance | UC-15 | Batch, approve (four-eyes), export, mark paid | P1 |
+| finance-refunds | `/finance/refunds` | Finance | UC-15 | Queue, four-eyes, exceptions | P1 |
+| finance-commission | `/finance/commission` | Finance | UC-15 | Monthly per merchant | P1 |
+| agent-search | `/agent` | Call center | UC-14 | Find by phone, name, order number | P1 |
+| agent-order | `/agent/orders/new` | Call center | UC-14 | Assisted order | P1 |
+| agent-calls | `/agent/calls` | Call center | UC-14 | Call log and notes | P1 |
+| field-shop | `/field/shops/new` | Field agent | UC-17 | Create merchant draft, OTP consent, photos | P1 |
 
 ---
 
@@ -325,10 +338,11 @@ Each page below lists: purpose, layout (top to bottom), components, data, form r
 - **Purpose:** Decide to buy from a shop.
 - **Layout:** Photo carousel with dots and swipe, plus a non-swipe fallback (prev and next buttons); title, brand, condition chip (text); price block (original, discounted, % badge); stock text; options (size, season) with required choice (FR-118); quantity stepper; "Add to cart" (disabled until options chosen); shop card (name, verified badge, rating or "New", distance, "View shop"); tabs: Product Detail, Features, Warranty (shows return policy in P1, FR-120), Reviews.
 - **Components:** `ImageCarousel`, `PriceText`, `StatusChip`, `Stepper`, `OptionPicker`, `ShopCard`, `TabBar`.
+- **Route:** `/listings/:id` (one shop's offer). The part page `/parts/:id` lists all offers.
 - **Data:** `GET /listings/:id`. Stock and price are rechecked at add to cart and at checkout (FR-127).
 - **States:** out of stock (button replaced by "Out of stock" and "Notify me" is not in P1), removed listing (not-found screen), options not chosen.
 - **Rules:** Do not show the merchant phone or exact address before acceptance (FR-058). Escrow label is not shown in P1 (FR-121).
-- **Accessibility:** Carousel has labels "Photo 2 of 6". Price is read as "2,352 ETB 20 percent off, was 2,941 ETB".
+- **Accessibility:** Carousel has labels "Photo 2 of 6". Price is read as "2,352.96 ETB, 20 percent off, was 2,941.20 ETB" (the same value the screen shows, 6.2.3).
 
 ### 6.5.7 Cart and checkout
 
@@ -336,6 +350,8 @@ Each page below lists: purpose, layout (top to bottom), components, data, form r
 - **Cart rules:** Changed price, stock or removed item is highlighted before checkout (FR-127, SC-19). "Replace cart?" prompt when adding from another shop (FR-125).
 - **Checkout layout:** Address card (add or change, default marked); delivery or pickup switch (pickup has a pickup code); delivery time estimate; payment method (COD with limit note, or Telebirr); summary; bottom button "Place order".
 - **Button rule:** Disabled after the first tap until server reply (FR-136). Loading text "Placing your order…".
+- **Idempotency key:** made **once when the checkout screen opens** (or when the cart or address changes) and reused on every retry of the same order, including after a timeout. A new key only after the user changes the cart, address or payment method. Never a new key per tap (doc 10, X-44).
+- **Telebirr start failed (D-36):** the order exists but `checkoutUrl` is null. Show "Order saved. We could not open Telebirr." with "Try again" (`POST /payments/:id/start`) and "Pay on delivery" if COD is allowed.
 - **States:** address outside zone (message and pickup offered, SC-35); COD limit (message and Telebirr offered); cart changed (confirm new totals, SC-19); session expired (keep cart, sign in, return, SC-01); network lost during submit (show "We are checking your order" and look up the last request, SC-23).
 - **Accessibility:** Summary numbers have labels. Error focus moves to the first problem field.
 
@@ -343,7 +359,7 @@ Each page below lists: purpose, layout (top to bottom), components, data, form r
 
 - **Purpose:** Show the true state after the payment provider returns the customer to the app.
 - **States:** Paid → "Payment received" and link to order. Failed → "Payment failed. Try again or pay on delivery." (if COD allowed). Pending → "We are checking your payment" with auto re-check and a timer; after the set time, "Your order was cancelled. If you were charged, you will be refunded." (SC-25).
-- **Data:** `GET /payments/:id`, `POST /payments/:id/recheck`.
+- **Data:** `GET /payments/:id`, `POST /payments/:id/recheck`. Re-check uses the server's `nextCheckAt`; polling stops when the screen is hidden and backs off to 60 s.
 
 ### 6.5.9 Merchant dashboard
 
@@ -381,7 +397,7 @@ Each page below lists: purpose, layout (top to bottom), components, data, form r
 
 - **Purpose:** Keep orders moving.
 - **Layout:** Left: unassigned orders sorted by age, with a red mark for those over the escalation time (FR-175). Right: map of riders with status and last location, plus a list version for accessibility (the same data, not map only, NFR-49). Assign button opens a picker with reason for reassign (FR-174).
-- **Data:** Polling every 15 seconds with backoff; WebSocket later if needed. Rider locations are only shown while the rider is online (FR-173).
+- **Data:** Polling every 15 seconds with backoff up to 60 s; paused while the tab is hidden; WebSocket later if needed. Rider locations are only shown while the rider is online (FR-173).
 
 ---
 
@@ -396,11 +412,16 @@ Each page below lists: purpose, layout (top to bottom), components, data, form r
 | Forbidden (403) | "You do not have access to this." + reason if any | Contact support |
 | Not found (404) | "This item is no longer available." | Back to list |
 | Conflict (409) | Specific per code, e.g. "Your cart changed. Check the new total." | Show new state |
+| Changed by someone else (409 `CHANGED_BY_OTHER`) | "Someone else changed this. Here is the latest version." | Reload, keep the user's unsaved input to copy |
+| Gone (410) | "This link has expired." | Ask for a new link or code |
+| Business rule (422) | Specific per code, e.g. `INSUFFICIENT_STOCK`: "Only 2 left. Change the quantity." | Fix and retry |
+| CAPTCHA (428) | Show the CAPTCHA widget | Solve, then retry |
+| Provider down (502, 503 not maintenance) | "Payment service is busy. Your order is saved." | Try again later or other method |
 | Rate limit (429) | "Too many tries. Wait X minutes." | Countdown |
 | Locked (423) | "Account locked. Try again in X minutes." | Countdown or support |
 | Server error (500) | "Something went wrong on our side. Try again. Reference: [requestId]." | Retry, support |
 | Upload failure | "Upload stopped. Retry or cancel." | Resume or retry (FR-242) |
-| Maintenance (503) | Server message | Wait |
+| Maintenance (503) | Server message | Wait; retry after `Retry-After` |
 | App update (426) | "Please update the app to continue." | Store link |
 
 Copy in English and Amharic comes from the string table. No hard-coded text (NFR-54).
@@ -452,14 +473,18 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 | useListing | `GET /listings/:id` | Query |
 | useCart | `GET /cart`, cart mutations | Query and optimistic update with rollback |
 | useQuote | `POST /checkout/quote` | Mutation, shows server totals |
-| usePlaceOrder | `POST /orders` | Mutation, creates idempotency key once per attempt |
+| usePlaceOrder | `POST /orders` | Mutation. Idempotency key made once per checkout and reused on every retry (6.5.7) |
 | useOrders | `GET /orders` | Infinite query |
-| useOrder | `GET /orders/:id` | Query, polls while active |
+| useOrder | `GET /orders/:id` | Query, polls while active (stops when hidden, backoff to 60 s) |
 | useShopOrders | `GET /shop-orders` | Query, polls every 10 s on New Order |
 | useAcceptOrder | `POST /shop-orders/:id/accept` | Mutation, handles 409 |
 | useRiderJob | `GET /rider/jobs/current` | Query, plus offline queue |
 | useRiderStep | `POST /rider/jobs/:id/status` | Mutation, queued offline |
-| useDeliveryCode | `POST /rider/jobs/:id/delivery-code` | Mutation, no caching |
+| useDeliveryCode | `POST /rider/jobs/:id/delivery-code` | Mutation (rider enters code), no caching |
+| useMyDeliveryCode | `GET /orders/:id/delivery-code`, reissue | Query (buyer views code), no caching, not persisted offline |
+| useUpload | `POST /uploads`, signed PUT, `POST /uploads/:id/complete` | Resumable upload with progress |
+| useAppConfig | `GET /app-config` | Query at start: flags, maintenance, minimum version |
+| useStartPayment | `POST /payments/:id/start` | Mutation, retry Telebirr start (D-36) |
 | useNotifications | `GET /notifications` | Infinite query |
 | useUnsavedChanges | Router guard | Warns before leaving forms (checklist 4.3) |
 | useDraftAutosave | Listing draft | Saves every 30 s (FR-087) |
@@ -473,7 +498,7 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 | 1 | Features beyond P1 on screens | Hidden behind flags (6.4, 6.5.4) |
 | 2 | Terms screen copy from another product | Replace with real text (SRS section 4) |
 | 3 | Placeholder text about a clothing store | Real hints and examples |
-| 4 | Availability step: repeated Wednesday, "24" ambiguous, "Maximum Car/Day" | Day picker with unique days, "24 hours" option, "Maximum orders per day" for parts (6.5.4 onboard-3) |
+| 4 | Availability step: repeated Wednesday, "24" ambiguous, "Maximum Car/Day" | Day picker with unique days and "24 hours" option inside onboard-2; "Maximum orders per day" moved to shop settings (optional) |
 | 5 | TIN required in one flow, optional in another | One rule from legal. Spare parts requires TIN and licence (FR-062) |
 | 6 | Inconsistent step names ("Product" vs "Gallery") | Use one name per step (6.4.2) |
 | 7 | 20 percent off 2,941.20 shown as 2,451 | Server computes. Correct value is 2,352.96 ETB (6.5.6) |
@@ -505,7 +530,7 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 | D8 | Supplier availability step | "Maximum Car/Day" on a parts shop | "Maximum orders per day" for suppliers |
 | D9 | Supplier availability step | "Accept Urgent Repairs" | P1 wording: "Accept urgent orders" (FR-067). "Repairs" is P2. |
 | D10 | Supplier product step | Price "2,941.2" (one decimal) and "2,451 ETB" (no decimals) | Two decimals everywhere (FR-052) |
-| D11 | Supplier wizard | Wizard has Business Info, Location, Availability, Product, Terms. Garage Type field appears in the garage flow only. | Supplier wizard: 5 steps as in 6.4.2. Garage Type is P2. |
+| D11 | Supplier wizard | Wizard has Business Info, Location, Availability, Product, Terms. Garage Type field appears in the garage flow only. | Supplier wizard: 3 steps as in 6.4.2 (D-39). First product after the wizard. Garage Type is P2. |
 | D12 | Product page | "Escrow Service Applicable" and "Fits Suzuki Swift" shown | Escrow hidden in P1 (FR-121). "Fits" badge only when fitment is verified (FR-109). |
 | D13 | Product page | Warranty chip "3-month" vs "2 years or 40,000 km" in the Warranty tab | P1 shows the return policy (FR-120). Warranty is P2. |
 | D14 | Customer bottom navigation | Icons only, no labels | Visible labels (NFR-44) |
@@ -528,6 +553,7 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 - [ ] Web: keyboard operable, visible focus, tables have headers (NFR-49).
 - [ ] Every string comes from the translation table, 30 percent longer text fits (NFR-54).
 - [ ] Money, date, phone formats match 6.2.3 (NFR-55).
+- [ ] WCAG 2.2 (NFR-71): focus not hidden by sticky bars; drag actions have a tap option; targets at least 24 px (we use 48 dp); no re-entering data already given in the same flow; sign-in allows paste and password managers (no paste blocking in password or OTP fields).
 
 ---
 
@@ -557,7 +583,7 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 - [ ] Destructive actions confirm and explain (4.4, NFR-51).
 - [ ] Focus returns after dialogs close (4.4).
 - [ ] Responsive behaviour defined: 360 px phone, tablet, desktop (4.5, NFR-57).
-- [ ] Accessibility target WCAG 2.1 AA (4.5, NFR-40).
+- [ ] Accessibility target WCAG 2.2 AA (4.5, NFR-40, NFR-71, D-48).
 - [ ] Performance targets and lazy loading defined (4.6, 6.11).
 - [ ] Optimistic updates only where safe; rollback on server reject (4.6). Cart yes, payment never.
 - [ ] Localisation and formats defined (4.7, 6.2.3).
@@ -569,10 +595,57 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 
 ## 6.13 Open decisions for this doc
 
+**Status (29 Dec 2026):** the owner accepted every recommendation in this table. They are now decisions. Still open: the minimum payout amount (D-26, to be verified) and the Telebirr signature details (D-27, from the provider's spec).
+
 | # | Decision | Recommendation |
 |---|---|---|
 | D-13 | One mobile app with roles, or three apps | One codebase, three shells (6.1) |
-| D-14 | Mobile framework | React Native with Expo (matches the team's React skills; supports Android first). Confirm. |
-| D-15 | Web framework | React 19 with Vite, Tailwind and shadcn/ui, same as the team's worksim stack. Confirm. |
+| D-14 | Mobile framework | React Native with Expo (matches the team's React skills; supports Android first). Accepted. |
+| D-15 | Web framework | React 19 with Vite, Tailwind and shadcn/ui, same as the team's worksim stack. Accepted. |
 | D-16 | Figma tokens | Export from Figma Variables before any component is built. Owner: designer. |
-| D-17 | Amharic copy | Who writes and reviews it? Needed before pilot. |
+| D-17 | Amharic copy | **Decided:** the owner writes and checks all Amharic text (app strings, SMS, push, legal pages) before pilot. |
+| D-41 | Public web SEO | P1: share pages only (6.14). Indexed catalog and sitemap in P2. |
+| D-48 | Accessibility level | WCAG 2.2 AA. |
+| D-39 | Merchant wizard | **Decided:** 3 steps, "as simple as possible". Design must be updated from 6 steps. |
+
+---
+
+## 6.14 SEO and metadata (FR-284, FR-285, D-41)
+
+Meda Garage is mainly a mobile app, so classic SEO is small in P1. But links are shared a lot (Telegram, WhatsApp, Facebook). A shared link must look good and open the app.
+
+### 6.14.1 Share pages (P1)
+
+| Page | Route (web) | Data | Purpose |
+|---|---|---|---|
+| Listing share | `/l/:listingId` | `GET /share/listings/:id` | Preview card for a shared product; "Open in app" or store link |
+| Shop share | `/s/:shopId` | `GET /share/shops/:id` | Preview card for a shared shop |
+
+Rules:
+- Server-rendered HTML (not a blank JS page), so link previews work without running scripts.
+- Tags on each page: `<title>` (part name, price, shop, "Meda Garage"), `<meta name="description">` (max 160 characters), `og:title`, `og:description`, `og:image` (1200 × 630, from the public photo variant), `og:url`, `og:type` = `product` or `website`, `og:locale` (`am_ET` or `en_US`), `twitter:card` = `summary_large_image`.
+- `<link rel="canonical">` to the share URL. `<html lang="am">` or `lang="en"`; `hreflang` alternates for both languages.
+- Product JSON-LD (`@type: Product` with `offers.price`, `priceCurrency: ETB`, `availability`) on the listing page (D-41).
+- Never show the merchant phone, exact address or any customer data on a share page (FR-058).
+- Removed or hidden listing: real 404 page with a "Search Meda Garage" link and `noindex`. Not a soft 200.
+
+### 6.14.2 Deep links
+
+- Android App Links: `/.well-known/assetlinks.json` on the share domain. iOS Universal Links: `apple-app-site-association` (when iOS ships).
+- Links open the right screen in the app (`product`, `shop`). If the app is missing, the page shows the store link.
+
+### 6.14.3 What must never be indexed
+
+- Admin, finance, ops and call-center web apps: `<meta name="robots" content="noindex, nofollow">`, `X-Robots-Tag: noindex`, and `robots.txt` with `Disallow: /`.
+- The API: `X-Robots-Tag: noindex` on every response (doc 5).
+- Share pages: `noindex` in P1 (OG previews still work). Indexing only after the P2 decision (D-41).
+
+### 6.14.4 Security headers for web pages
+
+- `Content-Security-Policy` with `default-src 'self'`, no inline scripts, `frame-ancestors 'none'` (stops clickjacking of dashboards).
+- `Referrer-Policy: strict-origin-when-cross-origin`, `X-Content-Type-Options: nosniff`, `Strict-Transport-Security: max-age=31536000`.
+- `Permissions-Policy`: allow `geolocation` only on screens that need it.
+
+### 6.14.5 P2 (not built in P1)
+
+Public, indexable catalog pages, `sitemap.xml`, category landing pages, and Core Web Vitals budgets for them.
