@@ -564,7 +564,7 @@ Note (decision D-5, also in docs 4 and 5): stock is reserved at placement, so ac
 |---|---|
 | Signature | `computeRefundAmount(input: { returnedItems: { lineTotalSantim: number }[]; deliveryFeeSantim: number; reason: ReturnReason; faultOf: "merchant" \| "customer" \| "delivery" \| "unknown" }): number` |
 | Purpose | Refund per policy (FR-188). |
-| Rules | Default: refund items total. Delivery fee refunded only if fault is merchant or delivery (decision D-25, pending legal and product). Customer-fault returns: items total minus restocking fee from config (default 0, decision pending). Never refund more than paid (DB-13). |
+| Rules | Default: refund items total. Delivery fee refunded only if fault is merchant or delivery (D-25). Customer-fault returns: items total minus restocking fee from config (default 0, decision pending). Never refund more than paid (DB-13). |
 | Throws | `RangeError` for negatives. |
 | Test file | tests/money/refund.test.ts |
 
@@ -825,24 +825,26 @@ Note: the 14 and 21 day values come from config (FR-095 says configurable).
 
 ## 8.3 Open items found while writing this doc
 
+**Status (29 Dec 2026):** the owner accepted every recommendation in this table. They are now decisions. Still open: the minimum payout amount (D-26, to be verified) and the Telebirr signature details (D-27, from the provider's spec).
+
 | # | Item | Why it matters |
 |---|---|---|
 | D-5 | Stock reserved at placement. | Decided. SRS FR-094 updated. |
 | D-37 | Stock leaves the count at payment confirmation. | **Decided.** F-19, F-23, F-28, F-50. |
 | D-6 | Telebirr fee paid by Meda Garage; money arrives at transaction time. | **Decided.** F-23 ledger. |
 | D-26 | Below-minimum payouts carry forward with a notification. | **Decided.** F-35. Minimum amount still to confirm. |
-| D-36 | Telebirr start after commit, `checkoutUrl` may be null. | F-18. Proposed. |
-| D-43 | P1 rider offers without ranking. | F-25. Proposed. |
-| D-46 | 30-second refresh grace. | F-09. Proposed. |
-| D-47 | Promo platform-funded, commission before promo. | F-16, F-17. Proposed. |
-| D-23 | Account lock after 5 wrong passwords (FR-024) can be used to lock a real customer's account. Should OTP sign-in still work during a lock? | Denial-of-service risk. Proposed: yes, OTP path has its own limits. |
-| D-24 | Commission base: items total after discount, or including delivery fee? | Changes payouts. Finance to confirm. |
-| D-25 | Who pays for delivery when a return is caused by the merchant or the delivery? | Affects refund rules (F-33). Legal and product. |
-| D-26 | Minimum payout amount. | F-35. Carry-over rule decided (FR-291); the amount is still open. |
+| D-36 | Telebirr start after commit, `checkoutUrl` may be null. | F-18. Accepted. |
+| D-43 | P1 rider offers without ranking. | F-25. Accepted. |
+| D-46 | 30-second refresh grace. | F-09. Accepted. |
+| D-47 | Promo platform-funded, commission before promo. | F-16, F-17. Accepted. |
+| D-23 | Account lock after 5 wrong passwords (FR-024) can be used to lock a real customer's account. Should OTP sign-in still work during a lock? | Accepted: yes, OTP sign-in works during a password lock; the OTP path has its own limits. |
+| D-24 | Commission base: items total after discount, or including delivery fee? | Accepted: items total after discount, no delivery fee. |
+| D-25 | Who pays for delivery when a return is caused by the merchant or the delivery? | Accepted: refund the delivery fee when the merchant or delivery caused the return (F-33). |
+| D-26 | Minimum payout amount. | F-35. Carry-over rule decided (FR-291); the amount is not decided yet, to be verified. |
 | D-27 | Telebirr signature header and algorithm. | F-45. Must come from the provider's spec. |
-| D-28 | Distance for delivery fee: straight-line or road route. | F-14, SRS open question 3. |
-| D-29 | Exchange returns: manual in P1? | F-32. Proposed: manual, not automated. |
-| D-30 | Restocking fee for customer-fault returns. | F-33. Default 0. |
+| D-28 | Distance for delivery fee: straight-line or road route. | Accepted: straight line in P1 (F-14). |
+| D-29 | Exchange returns: manual in P1? | Accepted: manual in P1 (F-32). |
+| D-30 | Restocking fee for customer-fault returns. | Accepted: 0 (F-33). |
 
 ---
 

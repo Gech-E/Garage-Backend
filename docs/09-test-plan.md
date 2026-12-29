@@ -26,7 +26,7 @@ Phase 2 tests are not run in P1 CI. They are written as skipped placeholders, so
 
 ## 9.1 Test strategy and tools
 
-| Level | What it checks | Tool (proposed) | Where it runs |
+| Level | What it checks | Tool (D-31) | Where it runs |
 |---|---|---|---|
 | Unit | One pure function or one service with mocks | Vitest | Every PR, local hook |
 | Integration (DB) | Services with a real Postgres database, including DB constraints | Vitest + Testcontainers or a Postgres service container | Every PR in CI |
@@ -125,7 +125,7 @@ These cases use the worked examples from doc 8 and doc 5. Any change to a formul
 | T-MNY-13 | computeGrandTotal | 294120, 58824, 5000 | 240296 | Doc 5 worked example |
 | T-MNY-14 | computeGrandTotal | 100, 200, 0 | throws RangeError | Negative result |
 | T-MNY-15 | toEtbString | 235296 | "2,352.96" | Always two decimals, ETB shown in UI |
-| T-MNY-16 | refund computeRefundAmount | items 10000, fee 500, fault merchant | 10500 | Fee refunded when fault is merchant (D-25 proposed) |
+| T-MNY-16 | refund computeRefundAmount | items 10000, fee 500, fault merchant | 10500 | Fee refunded when fault is merchant (D-25) |
 | T-MNY-17 | refund computeRefundAmount | items 10000, fee 500, fault customer | 10000 | Fee not refunded |
 
 ---
@@ -619,14 +619,16 @@ Do not trust the green check alone. For every PR that touches money, stock, stat
 
 ## 9.20 Open items for this doc
 
+**Status (29 Dec 2026):** the owner accepted every recommendation in this table. They are now decisions. Still open: the minimum payout amount (D-26, to be verified) and the Telebirr signature details (D-27, from the provider's spec).
+
 | # | Item | Owner |
 |---|---|---|
-| D-31 | Test tools: Vitest, Supertest, Playwright, Maestro (proposed). Confirm before scaffolding. | Backend and frontend leads |
+| D-31 | Test tools: Vitest, Supertest, Playwright, Maestro. **Accepted.** | Backend and frontend leads |
 | D-32 | CI must start a Postgres 16 service and run migrations before tests (release blocker, from the worksim CI gap) | DevOps |
 | D-33 | Telebirr sandbox credentials for staging (never in repo) | **Decided:** owner or PM (M) |
 | D-34 | Staging SMS | **Decided:** real telecom gateway with a test-number allow-list |
 | D-35 | Who runs the penetration test and the restore drill | **Decided:** PM (M) |
-| D-36, D-38, D-43, D-46, D-47 | Proposed decisions (doc 10). D-37 is decided (stock leaves at payment). Tests in 9.6 and 9.22 follow the proposed answer; change the tests if a decision changes. | Product, backend lead |
+| D-36, D-37, D-38, D-43, D-46, D-47 | **Decided** (doc 10, 10.12). Tests in 9.6 and 9.22 follow these decisions. | Product, backend lead |
 
 ---
 

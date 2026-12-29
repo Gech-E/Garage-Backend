@@ -429,7 +429,7 @@ Upload flow: `POST /uploads` creates the row (`uploading`) and returns a signed 
 | addressSnapshot | Json | required for delivery | Copy at order time |
 | itemsSubtotalSantim | Int | ≥ 0 | Server computed (FR-128). Sum of **original** line prices × quantity (before discount). SRS calls this "items total". |
 | discountSantim | Int | ≥ 0 | Listing discounts (merchant-funded) |
-| promoDiscountSantim | Int | ≥ 0, default 0 | Promo code amount (FR-146). Who pays is D-47 (proposed: platform). |
+| promoDiscountSantim | Int | ≥ 0, default 0 | Promo code amount (FR-146). Who pays is D-47: the platform (`promo_expense`). |
 | deliveryFeeSantim | Int | ≥ 0 | Zone table (FR-129) |
 | grandTotalSantim | Int | = items − discount − promo + delivery | CHECK (FR-128) |
 | paymentMethod | Enum (`cod`, `telebirr`) | | |
@@ -547,7 +547,7 @@ Telebirr money (D-6): Meda Garage pays the Telebirr fee; the merchant's amount i
 
 ### 4.2.10 Config
 
-**DeliveryZone**: `id`, `cityId`, `name`, `polygon` (PostGIS `geometry(Polygon, 4326)` or GeoJSON text), `baseFeeSantim`, `perKmFeeSantim`, `versionId` (FK → ConfigVersion), `isActive`. Index with GIST on `polygon`. (The earlier `codLimitSantim` field is removed: COD limits come from ConfigVersion only, by customer tier, D-44 proposed.)
+**DeliveryZone**: `id`, `cityId`, `name`, `polygon` (PostGIS `geometry(Polygon, 4326)` or GeoJSON text), `baseFeeSantim`, `perKmFeeSantim`, `versionId` (FK → ConfigVersion), `isActive`. Index with GIST on `polygon`. (The earlier `codLimitSantim` field is removed: COD limits come from ConfigVersion only, by customer tier, D-44.)
 
 **ConfigVersion**: `id`, `key` (e.g. `commission.default`, `timeouts.merchant_response`, `returns.window_hours`, `cod.limit.new_user`), `valueJson`, `effectiveAt`, `createdById`, `reason`, `supersededAt?`. Unique (`key`, `effectiveAt`). Orders read the version that was effective when the order was placed (FR-215). Store the chosen version id on the order where it matters (commission rate and delivery fee).
 
@@ -741,7 +741,7 @@ The diagram shows the main links. Full field lists are in 4.2. `ORDER_ITEM`, `LI
 | `disputed` | `refunded` | system (final decision: refund) |
 | `disputed` | `completed` | system (final decision: reject) |
 
-Removed in v1.1: `completed → return_requested`. A completed order is past the return window by definition (D-38 proposed). Exchange decisions are handled manually in P1 (D-29): the order goes to `completed` and Ops create a new zero-price order.
+Removed in v1.1: `completed → return_requested`. A completed order is past the return window by definition (D-38). Exchange decisions are handled manually in P1 (D-29): the order goes to `completed` and Ops create a new zero-price order.
 
 ### DeliveryStatus (rider steps, FR-165)
 
@@ -906,6 +906,8 @@ Account deletion rules:
 
 ## 4.10 Open decisions for this doc
 
+**Status (29 Dec 2026):** the owner accepted every recommendation in this table. They are now decisions. Still open: the minimum payout amount (D-26, to be verified) and the Telebirr signature details (D-27, from the provider's spec).
+
 | # | Decision | Recommendation | Owner |
 |---|---|---|---|
 | D-2 | Password hash: Argon2id or bcrypt (NFR-18 allows both) | Argon2id. Use bcrypt only if the team cannot run the native module in CI. | Backend lead |
@@ -914,7 +916,7 @@ Account deletion rules:
 | D-7 | Where data is stored | **Decided for now:** Supabase (4.0.1). Legal review of the location still open; schema does not change. | Owner; legal later |
 | D-8 | Whether `City` is in the first release | Yes, one row. Costs little and matches NFR-12. | Product |
 | D-37 | When stock leaves `quantity` | **Decided:** when the payment is confirmed (Telebirr paid, or COD cash recorded). Idempotent through `StockMovement`. | Owner |
-| D-26 | Minimum payout | **Decided:** below the minimum, carry to the next batch and notify (FR-291). The amount itself is still to confirm. | Owner, finance |
+| D-26 | Minimum payout | **Decided:** below the minimum, carry to the next batch and notify (FR-291). The amount is **not decided yet, to be verified** before the first payout batch (config `payout.minimumSantim`). | Owner, finance |
 | D-38 | Review and return timing | Reviews from `delivered`; returns only from `delivered` inside the window. | Product |
 | D-44 | COD limit source | ConfigVersion by customer tier only; zone field removed. | Finance, Ops |
 | D-47 | Who pays for promo discounts | Platform (`promo_expense`); commission is on the amount before the promo. | Finance |

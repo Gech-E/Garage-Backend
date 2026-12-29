@@ -423,6 +423,8 @@ Build in this order. Each file may depend only on files above it. This follows t
 
 ## 7.9 Open decisions for this doc
 
+**Status (29 Dec 2026):** the owner accepted every recommendation in this table. They are now decisions. Still open: the minimum payout amount (D-26, to be verified) and the Telebirr signature details (D-27, from the provider's spec).
+
 | # | Decision | Recommendation |
 |---|---|---|
 | D-19 | `middlewares/` or `middleware/` | `middlewares/` (team template) |

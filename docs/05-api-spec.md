@@ -592,7 +592,7 @@ Rules:
 - Old refresh token is marked used. A new pair is issued in the same family (NFR-19).
 - If a used token is presented again: revoke the whole family, return 401 `SESSION_REUSED`, and write an AuditLog and a security notification.
 - Expired or revoked: 401 `SESSION_EXPIRED`.
-- Retry grace (D-46 proposed): if the same old token comes back from the **same session** within 30 seconds of its rotation (for example, the reply was lost on 3G and the app retried), the server returns the same new pair once instead of treating it as theft.
+- Retry grace (D-46): if the same old token comes back from the **same session** within 30 seconds of its rotation (for example, the reply was lost on 3G and the app retried), the server returns the same new pair once instead of treating it as theft.
 - Any older token of the family (two or more rotations ago), or a repeat outside the grace, revokes the whole family (doc 4 `RefreshTokenUse`).
 - Concurrency: two parallel requests with the same token from different sessions or outside the grace: one succeeds, the other is reuse (doc 8, F-09). Covered by tests in doc 9.
 
@@ -629,7 +629,7 @@ Rules (all in one database transaction unless noted):
 6. Create `Order` (status `awaiting_payment` for Telebirr, `placed` for COD), `OrderItem` rows (copied snapshots), and `Payment` (`pending`). Stock is reserved at creation for both methods, so two buyers cannot pay for the same last unit (decision D-5). Reserved stock is released on payment failure, payment timeout, or cancellation.
 7. Store the key in `IdempotencyKey`. A repeated request with the same key returns the same order (201 again, `Idempotent-Replayed: true` header).
 8. Commit.
-9. After commit: COD — enqueue the merchant notification. Telebirr — call the provider to start the payment, with a 10 s timeout (D-36 proposed). Success: save `providerRef` and return `checkoutUrl`. Failure or timeout: still return 201 with `payment.checkoutUrl: null` and `payment.startError: "PAYMENT_PROVIDER_UNAVAILABLE"`. The app offers "Try again" (`POST /payments/:id/start`) or "Pay on delivery" if COD is allowed. The payment-expiry job cancels the order and releases stock if it is never paid (SC-25).
+9. After commit: COD — enqueue the merchant notification. Telebirr — call the provider to start the payment, with a 10 s timeout (D-36). Success: save `providerRef` and return `checkoutUrl`. Failure or timeout: still return 201 with `payment.checkoutUrl: null` and `payment.startError: "PAYMENT_PROVIDER_UNAVAILABLE"`. The app offers "Try again" (`POST /payments/:id/start`) or "Pay on delivery" if COD is allowed. The payment-expiry job cancels the order and releases stock if it is never paid (SC-25).
 
 Response 201:
 ```json
@@ -881,10 +881,12 @@ Rules for all errors: 429 and 503 always send `Retry-After`. No stack trace, no 
 
 ## 5.6 Open decisions for this doc
 
+**Status (29 Dec 2026):** the owner accepted every recommendation in this table. They are now decisions. Still open: the minimum payout amount (D-26, to be verified) and the Telebirr signature details (D-27, from the provider's spec).
+
 | # | Decision | Recommendation |
 |---|---|---|
 | D-1 | Mobile auth: cookies or bearer tokens | Web uses httpOnly cookies. Mobile uses Bearer access token and a refresh token in secure storage. Native apps do not handle cookies well. **This differs from the worksim repo rule ("no Bearer header"). Raise this with the team before coding.** |
-| D-9 | Error envelope shape | Use the team template's `ApiError` shape. Add `errorCode` and `requestId`. Confirm the template allows extra fields. |
+| D-9 | Error envelope shape | Use the team template's `ApiError` shape. Add `errorCode` and `requestId`. Accepted. |
 | D-10 | Phone already registered at OTP request | Showing "already registered" at `/otp/request` helps users, but lets anyone check if a number has an account. The SRS (FR-012) asks for this message. Accept it, and rate-limit the check (5.4). |
 | D-5 | Stock reserved at order creation for Telebirr | Reserve at creation (see 5.3). Release on payment failure or timeout. |
 | D-11 | Bulk import format | CSV first. XLSX in the same endpoint only if time allows. |

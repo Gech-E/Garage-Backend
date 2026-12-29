@@ -1,10 +1,12 @@
 # Meda Garage: Functional & Non-Functional Requirements
 
 **Project:** Meda Garage, a digital marketplace for spare parts, garage services and delivery in Ethiopia
-**Document:** SRS section 2, Requirements · **Version:** 0.3 (draft for review) · **Date:** 29 Dec 2026 (v0.1: 8 Dec 2026)
+**Document:** SRS section 2, Requirements · **Version:** 0.4 (draft for review) · **Date:** 29 Dec 2026 (v0.1: 8 Dec 2026)
 **Sources:** Meda Garage Proposal & PRD v1.0, Figma screens (Sections 1-8), problem/solution statement, "forgotten features" production checklist
 **Scope decision:** Phase 1 (MVP/pilot, Addis Ababa) = Must/Should/Could items tagged **P1**. Features that appear in the screens but are not in the PRD's Phase 1 are kept and tagged **P2** so they are not lost and not built early.
 **Login decision:** Phone + OTP, phone + password, and Google/Facebook sign-in are all in P1.
+
+**Change log v0.4 (29 Dec 2026):** The owner accepted every remaining recommendation in doc 10, section 10.9 (D-1 to D-50), so notes marked "proposed" are now decisions. D-17: the owner writes and checks the Amharic text (NFR-54). D-37 confirmed for cash on delivery: stock leaves when the cash is recorded. Still open: the minimum payout amount (D-26, to be verified) and the Telebirr signature details (D-27, from the provider's spec).
 
 **Change log v0.3 (29 Dec 2026, owner decisions):** FR-094 changed again: stock leaves the shop's count when the payment is confirmed (D-37). Merchant wizard cut to 3 steps (D-39): FR-062 to FR-070 renumbered. Telebirr fee paid by Meda Garage, money arrives at transaction time (D-6, open question 1 answered). Supabase is the database for now (D-7, NFR-35 note). Payouts below the minimum carry forward and the merchant is notified (D-26, new FR-291). Staging uses the real telecom SMS gateway with a test-number allow-list (D-34, NFR-69).
 
@@ -304,7 +306,7 @@ The "Complete Your Profile" wizard in the design has steps: Business Information
 | FR-190 | A merchant or buyer who disagrees with the decision can raise a dispute once; Admin's second decision is final. Every step is logged. | Must | P1 | UC-10 |
 | FR-191 | Return and dispute rates are computed on the Admin dashboard (KPI under 5%). | Must | P1 | UC-10 |
 | FR-192 | After delivery the buyer rates the merchant and rider (1-5 stars, optional comment up to 500 chars); the merchant rates the buyer. One review per order per direction; editable for 24 h. | Must | P1 | UC-11 |
-| FR-193 | Only completed orders can be reviewed (verified purchase). **Note v0.2 (D-38 proposed):** "completed" here means delivered or collected. An order becomes `completed` in the database only after the return window, so waiting for that would delay reviews by 24 h and conflict with FR-192 ("after delivery"). | Must | P1 | UC-11 |
+| FR-193 | Only completed orders can be reviewed (verified purchase). **Note v0.2 (D-38):** "completed" here means delivered or collected. An order becomes `completed` in the database only after the return window, so waiting for that would delay reviews by 24 h and conflict with FR-192 ("after delivery"). | Must | P1 | UC-11 |
 | FR-194 | Average rating and review count are shown; shops with fewer than 5 reviews show "New" instead of a score. | Should | P1 | UC-11 |
 | FR-195 | A merchant can post one public reply to a review. Admin can hide a review that breaks policy; the reviewer is told why. | Should | P1 | UC-11 |
 | FR-196 | Reviews containing phone numbers, links or listed profanity are held for moderation. | Should | P1 | UC-11 |
@@ -497,7 +499,7 @@ Targets are for the Phase 1 pilot unless noted. "Verified by" says how the team 
 | NFR-51 | Usability | Destructive actions (delete, bulk archive, reject order, cancel) ask for confirmation showing what will change; reversible ones offer Undo. | Design review |
 | NFR-52 | Usability | Every screen defines loading, empty, error and offline states. | Design review |
 | NFR-53 | Usability | Help is available in-app (FAQ, call-center number, chat or call button) in English and Amharic. | Review |
-| NFR-54 | Localization | 100% of user-facing strings are externalised; no hard-coded text; layouts tolerate 30% text expansion. | Lint, review |
+| NFR-54 | Localization | 100% of user-facing strings are externalised; no hard-coded text; layouts tolerate 30% text expansion. All Amharic text (app, SMS, push, receipts, legal pages) is written and checked by the owner before pilot (D-17). | Lint, review |
 | NFR-55 | Localization | ETB currency, +251 phone format, Addis Ababa landmark-style addresses, Gregorian dates (Ethiopian calendar optional). | Test |
 | NFR-56 | Compatibility | Android 8.0+ (API 26) on 2 GB RAM devices; tested on at least 5 popular low-cost phones; iOS in P2. | Device lab |
 | NFR-57 | Compatibility | Web dashboards support the last 2 versions of Chrome, Edge, Firefox and Safari at 360 px width and up. | Cross-browser test |
@@ -514,7 +516,7 @@ Targets are for the Phase 1 pilot unless noted. "Verified by" says how the team 
 | NFR-68 | Cost control | SMS, maps and push usage have monthly budgets with alerts at 80%; OTP and notification volumes are monitored for abuse. | Billing alerts |
 | NFR-69 | Testability | A payment sandbox, seed data and test accounts for every role are available. Staging sends SMS through the real telecom gateway, but **only to an allow-list of team test numbers**; any other number is logged and dropped (D-34). | Staging check |
 | NFR-70 | Supportability | Admin has tools to resend an SMS/OTP, reset a session, unlock an account and replay a failed notification without developer help. | Ops walkthrough |
-| NFR-71 | Accessibility | (Added v0.2, D-48 proposed) Target WCAG 2.2 AA for web and, where it applies, mobile. This adds: target size at least 24×24 px (our 48 dp rule already meets it), focus never hidden behind sticky bars, no need to retype data already entered, and accessible sign-in (paste and password managers allowed in OTP and password fields). | Audit |
+| NFR-71 | Accessibility | (Added v0.2, D-48) Target WCAG 2.2 AA for web and, where it applies, mobile. This adds: target size at least 24×24 px (our 48 dp rule already meets it), focus never hidden behind sticky bars, no need to retype data already entered, and accessible sign-in (paste and password managers allowed in OTP and password fields). | Audit |
 | NFR-72 | Security | (Added v0.2) The API reads the client IP only from the known proxy hops (`trust proxy` set to the exact count). Rate limits use a shared store and key on account, phone and device first, because many Ethiopian mobile users share one public IP (carrier-grade NAT). IP-only limits are set high and only stop floods. | Config review, test |
 | NFR-73 | Security | (Added v0.2) Authenticated API responses send `Cache-Control: no-store`. The API sends `X-Robots-Tag: noindex`. Public catalog reads send `Cache-Control: public, max-age=60` with an `ETag`. | Test |
 | NFR-74 | Security | (Added v0.2) Request logs never include the `Authorization`, `Cookie` or `Set-Cookie` headers, or the body of auth, payment and upload requests. A log sweep test with sentinel secrets proves it. | Automated test |
@@ -774,7 +776,7 @@ People may assume these exist. They are **not** in P1 and must not be built or p
 14. What is the merchant response window and the Admin SLA for disputes?
 15. Who owns the brand, domain, app store accounts and cloud accounts? (Recommended: Meda Garage.)
 
-More open decisions found in the cross-check (D-36 to D-50) are listed in doc 10, section 10.9.
+The decisions found in the cross-check (D-36 to D-50) are all decided; see doc 10, sections 10.9 and 10.12. Still open: the minimum payout amount (D-26) and the Telebirr signature details (D-27).
 
 ---
 

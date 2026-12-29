@@ -240,7 +240,7 @@ The first spare part and more shop photos are added from the dashboard, also whi
 
 **Main flow (Telebirr)**
 1. Steps 1 to 4 as above. Customer chooses Telebirr.
-2. Server creates the order in state **Awaiting payment**, reserves the stock, commits, then asks Telebirr to start the payment (D-36 proposed). If Telebirr is slow or down, the order still exists; the app shows "We could not open Telebirr. Try again or pay on delivery" and can retry with `POST /payments/:id/start`.
+2. Server creates the order in state **Awaiting payment**, reserves the stock, commits, then asks Telebirr to start the payment (D-36). If Telebirr is slow or down, the order still exists; the app shows "We could not open Telebirr. Try again or pay on delivery" and can retry with `POST /payments/:id/start`.
 3. Provider callback (signed) or server re-check sets the payment to Paid, Failed or Pending (FR-135, NFR-26).
 4. Paid: order moves to **Placed** and the stock **leaves the shop's count** (D-37). If the merchant later rejects or times out, the items go back into stock and the buyer is refunded. Failed or timed-out payment: order is cancelled and the reservation is released. Still pending for the set time: auto-cancel. A later payment is refunded automatically (SC-24, SC-25).
 
@@ -371,7 +371,7 @@ The first spare part and more shop photos are added from the dashboard, also whi
 |---|---|
 | Actor | Customer (buyer), Merchant, Rider (collection), Admin |
 | Phase | P1 |
-| Precondition | Order is Delivered, inside the return window (default 24 hours after delivery). A Completed order is by definition past the window (D-38 proposed). |
+| Precondition | Order is Delivered, inside the return window (default 24 hours after delivery). A Completed order is by definition past the window (D-38). |
 | Trigger | Buyer taps "Return" on the order. |
 | Linked FR | FR-183 to FR-191 |
 
@@ -401,7 +401,7 @@ The first spare part and more shop photos are added from the dashboard, also whi
 |---|---|
 | Actor | Customer, Merchant, Rider |
 | Phase | P1 |
-| Precondition | The order is Delivered or Completed (verified purchase, FR-193; D-38 proposed). |
+| Precondition | The order is Delivered or Completed (verified purchase, FR-193; D-38). |
 | Trigger | "Rate your order" after delivery. |
 | Linked FR | FR-192 to FR-198 |
 
@@ -627,4 +627,4 @@ Use this list in PR review for every change that touches a use case.
 | 3 | Merchant response window. Decided: 10 minutes by default (SRS FR-149), set by ConfigVersion. | UC-07 |
 | 4 | Whether a rider is an employee or contractor. Changes the Rider Agreement and pay model. | UC-08, UC-09 |
 | 5 | Whether calls are recorded (SRS open question 7). | UC-14 |
-| 6 | D-36 to D-50 from the cross-check (doc 10, section 10.9), especially D-36 (Telebirr start) and D-38 (review and return timing). D-37 (stock leaves at payment) and D-39 (3-step wizard) are decided. | UC-06 to UC-11 |
+| 6 | ~~D-36 to D-50 from the cross-check.~~ All decided on 29 Dec 2026 (doc 10, section 10.12). | UC-06 to UC-11 |

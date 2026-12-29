@@ -595,13 +595,15 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 
 ## 6.13 Open decisions for this doc
 
+**Status (29 Dec 2026):** the owner accepted every recommendation in this table. They are now decisions. Still open: the minimum payout amount (D-26, to be verified) and the Telebirr signature details (D-27, from the provider's spec).
+
 | # | Decision | Recommendation |
 |---|---|---|
 | D-13 | One mobile app with roles, or three apps | One codebase, three shells (6.1) |
-| D-14 | Mobile framework | React Native with Expo (matches the team's React skills; supports Android first). Confirm. |
-| D-15 | Web framework | React 19 with Vite, Tailwind and shadcn/ui, same as the team's worksim stack. Confirm. |
+| D-14 | Mobile framework | React Native with Expo (matches the team's React skills; supports Android first). Accepted. |
+| D-15 | Web framework | React 19 with Vite, Tailwind and shadcn/ui, same as the team's worksim stack. Accepted. |
 | D-16 | Figma tokens | Export from Figma Variables before any component is built. Owner: designer. |
-| D-17 | Amharic copy | Who writes and reviews it? Needed before pilot. |
+| D-17 | Amharic copy | **Decided:** the owner writes and checks all Amharic text (app strings, SMS, push, legal pages) before pilot. |
 | D-41 | Public web SEO | P1: share pages only (6.14). Indexed catalog and sitemap in P2. |
 | D-48 | Accessibility level | WCAG 2.2 AA. |
 | D-39 | Merchant wizard | **Decided:** 3 steps, "as simple as possible". Design must be updated from 6 steps. |
