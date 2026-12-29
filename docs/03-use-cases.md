@@ -2,7 +2,7 @@
 
 **Project:** Meda Garage (digital marketplace for spare parts, garage services and delivery, Addis Ababa)
 **Phase:** P1 for UC-01 to UC-17. P2 for UC-18 to UC-20 (section 3.3, stubs only).
-**Status:** Final draft v1.1 (for review, updated after the doc 10 cross-check) · **Date:** 29 Dec 2026
+**Status:** Final draft v1.2 (for review, updated with owner decisions D-37, D-39, D-6, D-26) · **Date:** 29 Dec 2026
 **Depends on:** SRS section 2 (Meda Garage Requirements v0.1, IDs `FR-###`, `NFR-##`, `SC-##`)
 **Feeds into:** 4. Database, 5. API, 6. Frontend, 8. Function spec, 9. Test plan
 
@@ -128,13 +128,14 @@
 | Linked FR | FR-060 to FR-080, FR-247, FR-253 |
 
 **Main flow**
-1. Step 1, Business information: business name, TIN, owner name, phone (prefilled), optional email, business licence upload. Required fields block "Continue" when empty (FR-062).
-2. Step 2, Location and coverage: shop address, sub-city, woreda, map pin, pickup and delivery toggle (FR-065, FR-066).
-3. Step 3, Availability: working days (each day once), opening and closing time per day, "Accept urgent orders", and "24 hours" as an option (FR-067, FR-068).
-4. Step 4, Product and gallery (5-step wizard, D-39 proposed): the first spare part (name, price, discount, description, photo) and at least one shop photo, up to 10 (FR-069). The garage, mechanic and car-wash "Services Offered" step is P2 only.
-5. Step 5, Terms and verification: the Merchant Agreement must be scrolled to the end and ticked before "Complete" turns on (FR-070, FR-253).
-6. Status becomes **Pending verification**. The merchant sees "We will review within [X] hours" (FR-071).
-7. Admin approves. The merchant gets a push and an SMS. The Verified badge is set and the trial period starts (FR-072, FR-079).
+The wizard has **3 steps** (D-39, "as simple as possible").
+1. Step 1, Business: business name, TIN, owner name, phone (prefilled), optional email, business licence upload. Required fields block "Continue" when empty (FR-062).
+2. Step 2, Shop: address, sub-city, woreda, map pin, pickup and delivery toggle (FR-065, FR-066); working days and hours, pre-filled Monday to Saturday 08:30 to 18:00, with "Accept urgent orders" and "24 hours" options (FR-067, FR-068); one shop photo (FR-069).
+3. Step 3, Review and agree: a short summary with "Edit" links, then the Merchant Agreement, scrolled to the end and ticked before "Complete" turns on (FR-070, FR-253).
+
+The first spare part and more shop photos are added from the dashboard, also while the shop waits for approval. The garage, mechanic and car-wash "Services Offered" step is P2 only.
+4. Status becomes **Pending verification**. The merchant sees "We will review within [X] hours" (FR-071).
+5. Admin approves. The merchant gets a push and an SMS. The Verified badge is set and the trial period starts (FR-072, FR-079).
 
 **Alternate and error flows**
 - Progress is saved per step. The user returns to the last open step (FR-061).
@@ -241,10 +242,11 @@
 1. Steps 1 to 4 as above. Customer chooses Telebirr.
 2. Server creates the order in state **Awaiting payment**, reserves the stock, commits, then asks Telebirr to start the payment (D-36 proposed). If Telebirr is slow or down, the order still exists; the app shows "We could not open Telebirr. Try again or pay on delivery" and can retry with `POST /payments/:id/start`.
 3. Provider callback (signed) or server re-check sets the payment to Paid, Failed or Pending (FR-135, NFR-26).
-4. Paid: order moves to **Placed**. Failed or timed-out: order is cancelled and stock is released. Still pending for the set time: auto-cancel. A later payment is refunded automatically (SC-24, SC-25).
+4. Paid: order moves to **Placed** and the stock **leaves the shop's count** (D-37). If the merchant later rejects or times out, the items go back into stock and the buyer is refunded. Failed or timed-out payment: order is cancelled and the reservation is released. Still pending for the set time: auto-cancel. A later payment is refunded automatically (SC-24, SC-25).
 
 **Alternate and error flows**
-- Double tap, refresh or network drop: one order and one charge only (FR-136, SC-23).
+- Double tap, refresh or network drop: one order and one charge only (FR-136, SC-23). The app sends the same `Idempotency-Key` on every retry; the server returns the first result (doc 5, 5.1.3).
+- The same Telebirr callback arrives twice, or the callback and the re-check arrive together: the payment and the stock change happen once only.
 - Item from another merchant added: ask to replace or keep the cart (FR-125). P1 has one merchant per order.
 - Address outside all zones: delivery blocked, pickup offered (FR-131, SC-35).
 - Two customers buy the last unit: stock is reserved when the order is placed (D-5), so the second customer is told "out of stock" at "Place order" and is never charged (SC-27).
@@ -257,7 +259,7 @@
 **Main flow (pickup at shop, FR-130, FR-287)**
 1. Customer chooses Pickup. No delivery fee. The order gets a pickup code, shown only to the customer.
 2. Merchant accepts, packs and taps "Ready for pickup". Customer is notified.
-3. Customer arrives and shows the code. Merchant enters it. Order moves to **Delivered** and stock leaves the shelf (D-37).
+3. Customer arrives and shows the code. Merchant enters it. Order moves to **Delivered**. For cash payment, the merchant records the cash and the stock leaves the shop's count then (D-37). For Telebirr, the stock already left when the payment was confirmed.
 4. Wrong code 5 times locks the step; the call center can unlock it.
 
 **Postcondition (success):** One order exists in the correct state with a server-computed total, a receipt is available after completion (FR-140), and a payment or COD record exists.
@@ -312,7 +314,7 @@
 3. Rider taps "Arrived at shop" (FR-165). Merchant hands over (FR-153). Rider taps "Picked up" (FR-166).
 4. Rider taps "Arrived at buyer". The buyer shows the 4-digit delivery code. Rider enters it. Rider taps "Delivered" (FR-167).
 5. For COD, rider records cash collected. It must match the order total or a reason is needed (FR-169).
-6. Order moves to **Delivered** and stock leaves the shelf (D-37). It becomes **Completed** when the return window ends with no open return (FR-155).
+6. Order moves to **Delivered**. For COD, the stock leaves the shop's count when the rider records the cash (step 5, D-37); for Telebirr it left when the payment was confirmed. It becomes **Completed** when the return window ends with no open return (FR-155).
 
 **Alternate and error flows**
 - Wrong delivery code: 5 wrong tries lock the step. Call-center override needed (FR-167, SC-31).
@@ -323,7 +325,7 @@
 - Shop not ready, part damaged, accident or wrong address: rider reports an issue with a photo (FR-180, SC-37).
 - Skipped or reversed status step: rejected (FR-165).
 - Delivery code is sent only to the buyer, never to the merchant or the rider (FR-204). The buyer can see it in the order screen and ask for a new one; the old one stops working (FR-288).
-- Buyer unreachable and Ops decide "return to merchant": order moves to **Delivery failed**, the rider brings the part back, the merchant confirms, and the reservation is released.
+- Buyer unreachable and Ops decide "return to merchant": order moves to **Delivery failed**, the rider brings the part back, the merchant confirms, and the stock is back: the reservation is released (COD) or the items are put back into stock and the buyer refunded (Telebirr).
 
 **Postcondition (success):** Order is Delivered with delivery time stored (FR-179) and cash reconciled (FR-169).
 
@@ -339,17 +341,19 @@
 | Phase | P1 |
 | Precondition | Order is Completed (for payouts). Payment is Paid or COD is recorded. |
 | Trigger | Order completes, rider deposits cash, or weekly payout batch runs. |
-| Linked FR | FR-134, FR-135, FR-140 to FR-144, FR-169 to FR-172, FR-225 to FR-228, FR-259 |
+| Linked FR | FR-134, FR-135, FR-140 to FR-144, FR-169 to FR-172, FR-225 to FR-228, FR-259, FR-291 |
 
 **Main flow**
 1. Each order gets a receipt: order number, merchant, items, fees, payment method, date and time, and TIN and tax lines where law requires (FR-140, FR-259).
 2. Commission is computed per order (default 7 percent; 0 during trial) and written to the merchant payout ledger (FR-142). Every money change writes a ledger entry (NFR-14).
 3. Payout is released only after the order is Completed, net of commission and return adjustments (FR-143).
 4. Finance creates a weekly payout batch, approves it (four-eyes above the limit, FR-228), exports it, and marks it paid (FR-226).
+4a. A merchant whose net amount is below the minimum payout is skipped; the amount carries to the next batch and the merchant is notified (FR-291, D-26).
 5. Rider cash: rider records collected cash. Finance records the daily deposit. Expected and deposited values are compared (FR-172, FR-225).
 
 **Alternate and error flows**
-- Refund or payout fails: retry 3 times, then finance exception queue (FR-144, SC-39).
+- Refund or payout fails: retry 3 times, then finance exception queue (FR-144, SC-39). Each retry first asks the provider for the status, so money is never sent twice.
+- Telebirr fee: paid by Meda Garage, never taken from the merchant's amount. Telebirr money arrives at transaction time; Finance reconciles daily against the Telebirr statement (D-6).
 - Rider holds too much cash: new COD jobs blocked until a deposit is recorded (FR-171, SC-34).
 - Cash collected differs from the total: reason needed and Finance alerted (FR-169, SC-33).
 - Merchant changes payout details: OTP needed, and a 24-hour payout hold with SMS notice (FR-080).
@@ -623,4 +627,4 @@ Use this list in PR review for every change that touches a use case.
 | 3 | Merchant response window. Decided: 10 minutes by default (SRS FR-149), set by ConfigVersion. | UC-07 |
 | 4 | Whether a rider is an employee or contractor. Changes the Rider Agreement and pay model. | UC-08, UC-09 |
 | 5 | Whether calls are recorded (SRS open question 7). | UC-14 |
-| 6 | D-36 to D-50 from the cross-check (doc 10, section 10.9), especially D-36 (Telebirr start), D-37 (when stock leaves the shelf), D-38 (review and return timing). | UC-06 to UC-11 |
+| 6 | D-36 to D-50 from the cross-check (doc 10, section 10.9), especially D-36 (Telebirr start) and D-38 (review and return timing). D-37 (stock leaves at payment) and D-39 (3-step wizard) are decided. | UC-06 to UC-11 |

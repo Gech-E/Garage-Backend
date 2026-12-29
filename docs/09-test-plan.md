@@ -1,6 +1,6 @@
 # 9. Test Plan and Test Files
 
-**Project:** Meda Garage · **Status:** Final draft v1.1 (for review, updated after the doc 10 cross-check) · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Final draft v1.2 (for review, updated with owner decisions D-6, D-7, D-26, D-34, D-35, D-37, D-39) · **Date:** 29 Dec 2026
 **Phase:** P1 for sections 9.0 to 9.15 and 9.17 to 9.22. P2 placeholders are in 9.16 and are skipped in P1 CI.
 **Depends on:** 3. Use Cases, 4. Database, 5. API, 6. Frontend, 7. Folder structure, 8. Function spec · SRS section 2, 3, 5 (scenarios SC-01 to SC-50)
 **Feeds into:** Test file creation (empty but failing before implementation, in the order of doc 7, 7.7)
@@ -31,10 +31,10 @@ Phase 2 tests are not run in P1 CI. They are written as skipped placeholders, so
 | Unit | One pure function or one service with mocks | Vitest | Every PR, local hook |
 | Integration (DB) | Services with a real Postgres database, including DB constraints | Vitest + Testcontainers or a Postgres service container | Every PR in CI |
 | API (HTTP) | Routes, middleware, validation, envelope and error codes | Vitest + Supertest | Every PR in CI |
-| Contract | Shared types in `packages/contracts` match backend responses | Zod schemas + snapshot of the API shape | Every PR in CI |
-| Component | Web and mobile screens in each state (doc 6, 6.3) | Vitest + Testing Library (web); Jest + React Native Testing Library (mobile) | Every PR in CI |
-| End-to-end, web | Admin and merchant web journeys | Playwright | Nightly and before release |
-| End-to-end, mobile | Customer, merchant and rider journeys on Android | Maestro (D-21) | Nightly and before release |
+| Contract | Backend responses match `openapi/openapi.yaml` (made from the Zod schemas in `src/schemas/`); web and mobile repos test against the same file | Zod schemas + OpenAPI diff | Every PR in CI |
+| Component | Web and mobile screens in each state (doc 6, 6.3) | Vitest + Testing Library (web); Jest + React Native Testing Library (mobile) | In the web and mobile repos (D-40) |
+| End-to-end, web | Admin and merchant web journeys against staging | Playwright | Nightly and before release, from the web repo |
+| End-to-end, mobile | Customer, merchant and rider journeys on Android against staging | Maestro (D-21) | Nightly and before release, from the mobile repo |
 | Security | Access control, secrets, injection, upload safety | Vitest suites + OWASP ZAP baseline scan | Every PR (unit and API), weekly (scan) |
 | Performance | Search latency, API p95, bulk import | k6 | Before pilot and monthly |
 | Restore | Backup restore into a clean database | Script + checklist | Before pilot, then monthly (NFR-07) |
@@ -43,13 +43,13 @@ Phase 2 tests are not run in P1 CI. They are written as skipped placeholders, so
 ### 9.1.1 Test data and test accounts
 
 - A seed script creates one account per role, with MFA enabled for staff: customer, merchant_owner (verified shop), merchant_staff, merchant_pending (not verified), rider (active, online), rider_suspended, field_agent, call_center, admin_ops, finance, super_admin. Names in seed data are obviously fake (NFR-69).
-- External providers are mocked in every automated test: SMS, push, Telebirr, maps, storage scanner, Google and Facebook. A staging SMS sink replaces real SMS (NFR-69).
+- External providers are mocked in every automated test: SMS, push, Telebirr, maps, storage scanner, Google and Facebook. Staging uses the real telecom SMS gateway, but only sends to an allow-list of team test numbers (D-34, NFR-69).
 - Secrets in tests are sentinel strings, for example `SENTINEL_OTP_PEPPER_7f3a` and `SENTINEL_TELEBIRR_KEY_91bc`. Log and response sweeps look for them (9.9).
 - Time is injected (doc 8, 8.0). No test sleeps. Timers use fake time.
 
 ### 9.1.2 CI requirement (learned from the worksim repo)
 
-The team's worksim backend CI references a `DATABASE_URL` but does not start a Postgres service. Integration tests then never touch a real database. For Meda Garage this is a **release blocker**: the CI workflow must start a Postgres 16 service, run migrations, and fail the build if the database is unreachable. Decision D-32.
+The team's worksim backend CI references a `DATABASE_URL` but does not start a Postgres service. Integration tests then never touch a real database. For Meda Garage this is a **release blocker**: the CI workflow must start a Postgres 16 service, run migrations, and fail the build if the database is unreachable. Decision D-32. The CI Postgres uses the same major version as the Supabase project, with PostGIS (doc 4, 4.0.1). CI never connects to Supabase.
 
 **This repository has the same gap today:** `.github/workflows/ci.yml` has no Postgres service and uses Node 20 (doc 10, C-08, C-09). Fix it before the first feature PR.
 
@@ -61,8 +61,8 @@ The team's worksim backend CI references a `DATABASE_URL` but does not start a P
 |---|---|---|---|
 | Local | Developer runs unit and API tests | Seed data, throwaway | Mocks |
 | CI | Every PR | Fresh Postgres per run | Mocks |
-| Staging | Demo, manual smoke, E2E nightly | Seed data, no real users | Sandbox Telebirr, staging SMS sink, test FCM project |
-| Production | Pilot | Real data | Real providers. Never used for automated tests. |
+| Staging | Demo, manual smoke, E2E nightly | Separate Supabase project, seed data, no real users | Sandbox Telebirr (account held by the owner or the PM, D-33), real telecom SMS gateway limited to an allow-list of team test numbers (D-34), test FCM project |
+| Production | Pilot | Supabase production project, real data | Real providers. Never used for automated tests. |
 
 ---
 
@@ -100,11 +100,11 @@ Test file path mirrors the source path in doc 7, 7.1 and 7.2. Only the main file
 | src/services/config.service.ts | tests/services/config.service.test.ts | Unit | F-43 |
 | src/services/notification.service.ts | tests/services/notification.service.test.ts | Unit | F-44 |
 | src/utils/redact.ts | tests/utils/redact.test.ts | Unit | F-46 |
-| packages/money/src/*.ts | packages/money/tests/*.test.ts | Unit (pure) | F-13 to F-16, refund formula |
+| src/money/*.ts | tests/money/*.test.ts | Unit (pure) | F-13 to F-16, refund formula |
 
 ---
 
-## 9.4 Unit tests: money (pure, packages/money)
+## 9.4 Unit tests: money (pure, src/money)
 
 These cases use the worked examples from doc 8 and doc 5. Any change to a formula must change these tests first.
 
@@ -191,13 +191,13 @@ These cases use the worked examples from doc 8 and doc 5. Any change to a formul
 | T-ORD-16 | acceptOrder | Accept at exactly the deadline | Allowed (`now > deadline` is strict) |
 | T-ORD-17 | acceptOrder | Accept while timeout job runs | Only one commit wins. Other sees new state. |
 | T-ORD-18 | acceptOrder | Staff of a different shop | 404 NOT_FOUND (existence hidden) |
-| T-ORD-19 | acceptOrder | Stock unchanged after accept | reserved and quantity equal values before accept |
+| T-ORD-19 | acceptOrder | Stock unchanged after accept | reserved and quantity equal values before accept; same merchant accepts twice → 200, one history row |
 | T-ORD-20 | rejectOrder | No reason | 422 REASON_REQUIRED |
-| T-ORD-21 | rejectOrder | Paid order | Reserved released and refund created |
+| T-ORD-21 | rejectOrder | Paid (Telebirr) order | Items restocked (`quantity + qty`) and refund created in one transaction; COD order → reservation released |
 | T-ORD-22 | expireMerchantResponses | 100 expired orders, one fails | 99 cancelled, one logged, batch continues (NFR-10) |
 | T-ORD-23 | cancelOrder | Customer cancels accepted order | 409 INVALID_STATE, message says contact support |
 | T-ORD-24 | reserveStock | reserved would exceed quantity | 422 INSUFFICIENT_STOCK, no row changed |
-| T-ORD-25 | consumeStock | At `delivered` (and pickup code confirmed), D-37 | quantity −qty, reserved −qty. Completion job does not change stock again. |
+| T-ORD-25 | consumeStock | Payment confirmed (D-37): Telebirr paid; COD cash recorded (rider or pickup) | quantity −qty, reserved −qty. Delivery and completion do not change stock again. |
 | T-ORD-26 | stock low-stock alert | quantity − reserved ≤ threshold | One alert per day (FR-093) |
 | T-ORD-27 | state machine (order) | Every row in doc 4, 4.4 | Allowed pairs pass, all others fail |
 | T-ORD-28 | state machine (delivery) | `delivered → picked_up` | Rejected (no going back, FR-165) |
@@ -244,7 +244,7 @@ These cases use the worked examples from doc 8 and doc 5. Any change to a formul
 | T-REV-04 | ratingAvg | Shop with 4 reviews | Shows "New", not a score (FR-194) |
 | T-REV-05 | report | Third independent wrong-part report | Listing auto-hidden pending review (FR-198) |
 | T-PAY-01 | buildPayoutBatch | Order completed after period end | Goes to next batch |
-| T-PAY-02 | buildPayoutBatch | Net below minimum | Carried to next batch (D-26) |
+| T-PAY-02 | buildPayoutBatch | Net below minimum | Payout `carried_forward`, not exported; next batch adds the amount; merchant notified once (FR-291, D-26) |
 | T-PAY-03 | buildPayoutBatch | Shop in payout hold | Included in batch, export skips it |
 | T-PAY-04 | approvePayoutBatch | Same person as creator, above limit | 403 FOUR_EYES_REQUIRED |
 | T-PAY-05 | retryRefund | Provider timeout, then status shows succeeded | No second refund (checked first) |
@@ -401,7 +401,7 @@ These run against a migrated test database. Mocked Prisma cannot prove them (doc
 |---|---|---|---|---|
 | E2E-01 | Customer sign-up and first order (COD) | Mobile | OTP, role, password, consents, search, add to cart, checkout COD, place order | Order Placed. Merchant sees it. |
 | E2E-02 | Customer sign-up and order (Telebirr, sandbox) | Mobile | As E2E-01, pay with sandbox, return to app | Paid state shown. Order Placed. |
-| E2E-03 | Merchant onboarding to approval | Mobile + Admin web | Supplier wizard 5 steps, submit, admin approve | Shop Verified. Trial shown. |
+| E2E-03 | Merchant onboarding to approval | Mobile + Admin web | Supplier wizard 3 steps (D-39), submit, admin approve | Shop Verified. Trial shown. |
 | E2E-04 | Merchant accepts and hands over | Mobile (merchant) | New order, accept, handed over, rider code | Order Accepted then Picked up. |
 | E2E-05 | Rider delivers with code | Mobile (rider) | Offer accept, arrive shop, pick up, code, cash | Delivered, cash recorded. |
 | E2E-06 | Return and refund | Mobile (customer) + Admin web | Return request, merchant respond, admin refund | Refund and ledger shown. |
@@ -519,7 +519,7 @@ Each scenario from SRS section 5 maps to at least one test. "Test ID" is the ID 
 | T-NFR-03 | NFR-16 | Time zone tests: order at 23:50 Addis, daily stats | Counted on Addis day |
 | T-NFR-04 | NFR-03 | Device lab, 2 GB Android 8 | Cold start under 4 s |
 | T-NFR-05 | NFR-04 | Build check | Buyer and merchant app under 40 MB. Session under 3 MB. |
-| T-NFR-06 | NFR-07 | Restore drill | Restored in under 4 h, data within 24 h of backup |
+| T-NFR-06 | NFR-07 | Restore drill (run by the PM, D-35): Supabase backup restored into a separate project | Restored in under 4 h, data within 24 h of backup |
 | T-NFR-07 | NFR-08 | Fault injection: SMS primary down, maps down, Telebirr down | Failover, manual address, COD-only message |
 | T-NFR-08 | NFR-09 | Restart during order timer | Timer still fires after restart |
 | T-NFR-09 | NFR-11 | Load at 10 times pilot volume | No redesign needed. Horizontal scaling holds. |
@@ -529,7 +529,7 @@ Each scenario from SRS section 5 maps to at least one test. "Test ID" is the ID 
 | T-NFR-13 | NFR-38 | Retention job on seeded old data | Rows removed or de-identified per table in doc 4, 4.7 |
 | T-NFR-14 | NFR-64 | Coverage report | Orders, payments, payouts at least 80 percent. Overall at least 60 percent. |
 | T-NFR-15 | NFR-22 | ASVS Level 2 checklist, OWASP Top 10 review | Documented, no open critical |
-| T-NFR-16 | NFR-29 | Penetration test before pilot | Zero critical or high open at pilot start |
+| T-NFR-16 | NFR-29 | Penetration test before pilot (organised by the PM, D-35) | Zero critical or high open at pilot start |
 | T-NFR-17 | NFR-58 | Throttled network at 3G profile | Retry works, no duplicate writes |
 | T-NFR-18 | NFR-61 | Crash-free sessions in pilot | At least 98 percent |
 | T-NFR-19 | NFR-68 | Billing alerts | Alert at 80 percent of monthly budget |
@@ -609,7 +609,7 @@ Do not trust the green check alone. For every PR that touches money, stock, stat
 | Real Telebirr, SMS, push, maps calls | Staging smoke test before pilot | Providers cost money and are not deterministic |
 | Quality of Amharic copy | Native reviewer reads every string (D-17) | Not machine-checkable |
 | Fee fairness and merchant trust | Pilot review with 20 merchants | Business judgement |
-| Email and SMS delivery rate | Staging SMS sink, then pilot report | Depends on the provider |
+| Email and SMS delivery rate | Staging telecom gateway to allow-listed test numbers, then pilot report | Depends on the provider |
 | Ethiopian legal rules (retention, e-commerce licence, data location) | Legal sign-off (NFR-67, NFR-35) | Legal, not code |
 | Rider work status (contractor or employee) | Legal decision (SRS open question 10) | Legal |
 | Physical delivery and cash handling | Pilot observation | Real-world process |
@@ -623,10 +623,10 @@ Do not trust the green check alone. For every PR that touches money, stock, stat
 |---|---|---|
 | D-31 | Test tools: Vitest, Supertest, Playwright, Maestro (proposed). Confirm before scaffolding. | Backend and frontend leads |
 | D-32 | CI must start a Postgres 16 service and run migrations before tests (release blocker, from the worksim CI gap) | DevOps |
-| D-33 | Telebirr sandbox credentials for staging (never in repo) | Product, DevOps |
-| D-34 | Staging SMS sink choice | DevOps |
-| D-35 | Who runs the penetration test and the restore drill | Product, DevOps |
-| D-36, D-37, D-38, D-43, D-46, D-47 | Proposed decisions (doc 10). Tests in 9.6 and 9.22 follow the proposed answer; change the tests if a decision changes. | Product, backend lead |
+| D-33 | Telebirr sandbox credentials for staging (never in repo) | **Decided:** owner or PM (M) |
+| D-34 | Staging SMS | **Decided:** real telecom gateway with a test-number allow-list |
+| D-35 | Who runs the penetration test and the restore drill | **Decided:** PM (M) |
+| D-36, D-38, D-43, D-46, D-47 | Proposed decisions (doc 10). D-37 is decided (stock leaves at payment). Tests in 9.6 and 9.22 follow the proposed answer; change the tests if a decision changes. | Product, backend lead |
 
 ---
 
@@ -706,7 +706,7 @@ These cover gaps found in doc 10. All P1.
 
 | ID | Function | Case | Expected |
 |---|---|---|---|
-| T-PCK-01 | confirmPickupCode | Right code | Order delivered, stock consumed |
+| T-PCK-01 | confirmPickupCode | Right code, COD with `collectedSantim` | Order delivered, cash entry created, payment paid, stock consumed — all or nothing |
 | T-PCK-02 | confirmPickupCode | 5 wrong | 423 PICKUP_CODE_LOCKED; call-center unlock works and is audited |
 | T-DCD-01 | reissueDeliveryCode | Buyer reissues | Old code fails, new code works; attempts not reset |
 | T-DCD-02 | reissueDeliveryCode | Fourth reissue | 429 |
@@ -725,7 +725,7 @@ These cover gaps found in doc 10. All P1.
 | T-SRCH-01 | search | Amharic and English synonym ("ፍሬን" and "brake") | Same results (SearchSynonym) |
 | T-SRCH-02 | search | 1,000 per minute from one CGNAT IP, many devices | Not blocked; per-device limits apply |
 | T-CART-01 | cart | Add from a second shop | "Replace cart?" required (FR-125) |
-| T-ONB-01 | shop onboarding | Stop at step 3, come back | Resumes at step 3 (`onboardingStep`) |
+| T-ONB-01 | shop onboarding | Stop at step 2, come back | Resumes at step 2 (`onboardingStep`, 3 steps, D-39) |
 | T-IMP-10 | bulkImportListings | Row matches a Part by brand + part number | Listing linked to that Part, no new Part |
 | T-IMP-11 | bulkImportListings | Row with unknown part | New Part in `draft`; listing not live |
 | T-CON-01 | consent re-accept | New Terms version published | Next write needs re-accept (403 CONSENT_REQUIRED); reads still work |
@@ -734,3 +734,22 @@ These cover gaps found in doc 10. All P1.
 | T-LGT-01 | light profile | Customer orders without full profile | Order placed; only needed fields asked |
 | T-SHR-01 | share page | Listing removed | Real 404 with `noindex`; no merchant phone or address on any share page |
 | T-SHR-02 | share page | Live listing | OG tags, canonical and Product JSON-LD present; price matches server |
+
+### 9.22.7 Idempotency and stock (D-37, doc 5 5.1.3)
+
+| ID | Function | Case | Expected |
+|---|---|---|---|
+| T-IDM-01 | handleTelebirrCallback | Same paid event twice, in parallel | Payment paid once; `consume` once (one `StockMovement` row); one ledger group |
+| T-IDM-02 | payment paid | Callback and re-check job confirm the same payment at the same time | One wins; stock and ledger change once |
+| T-IDM-03 | recordCashCollected | Offline queue sends the same cash event twice | One `CashEntry`, one `consume`, second gets current state |
+| T-IDM-04 | consumeStock | Called twice for the same order line | Second returns `applied: false`; quantity unchanged |
+| T-IDM-05 | releaseStock after consume | Bug path: release a consumed line | 500 `INTERNAL_ERROR`, `STOCK_SEQUENCE_ERROR` alert logged, no change |
+| T-IDM-06 | rejectOrder | Paid Telebirr order rejected, then the reject request is retried | One `restock`, one refund |
+| T-IDM-07 | POST /orders | Same key while the first request is still running | Second waits then gets the same order, or 409 `REQUEST_IN_PROGRESS` with `Retry-After` |
+| T-IDM-08 | POST /orders | First request failed with 500 (rolled back) | Retry with the same key runs again and succeeds; one order |
+| T-IDM-09 | ledger | Same `entryGroupId` posted twice | Unique violation; second posting refused (DB-27) |
+| T-IDM-10 | POST /payments/:id/start | Called twice while checkout is valid | Same `checkoutUrl`; Telebirr called once |
+| T-IDM-11 | return restock | Return received twice | One `return_restock` |
+| T-IDM-12 | Telebirr fee | Paid event | Fee posted to `payment_fee_expense`; merchant payout not reduced by it (D-6) |
+| T-SB-01 | Supabase access | Call the Supabase Data API with the anon key for an app table | Refused (not exposed / RLS deny) (doc 4, 4.0.1) |
+| T-SMS-01 | staging SMS | Send to a number not on the allow-list | Logged and dropped; no SMS sent (D-34) |

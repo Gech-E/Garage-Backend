@@ -1,10 +1,12 @@
 # Meda Garage: Functional & Non-Functional Requirements
 
 **Project:** Meda Garage, a digital marketplace for spare parts, garage services and delivery in Ethiopia
-**Document:** SRS section 2, Requirements · **Version:** 0.2 (draft for review) · **Date:** 29 Dec 2026 (v0.1: 8 Dec 2026)
+**Document:** SRS section 2, Requirements · **Version:** 0.3 (draft for review) · **Date:** 29 Dec 2026 (v0.1: 8 Dec 2026)
 **Sources:** Meda Garage Proposal & PRD v1.0, Figma screens (Sections 1-8), problem/solution statement, "forgotten features" production checklist
 **Scope decision:** Phase 1 (MVP/pilot, Addis Ababa) = Must/Should/Could items tagged **P1**. Features that appear in the screens but are not in the PRD's Phase 1 are kept and tagged **P2** so they are not lost and not built early.
 **Login decision:** Phone + OTP, phone + password, and Google/Facebook sign-in are all in P1.
+
+**Change log v0.3 (29 Dec 2026, owner decisions):** FR-094 changed again: stock leaves the shop's count when the payment is confirmed (D-37). Merchant wizard cut to 3 steps (D-39): FR-062 to FR-070 renumbered. Telebirr fee paid by Meda Garage, money arrives at transaction time (D-6, open question 1 answered). Supabase is the database for now (D-7, NFR-35 note). Payouts below the minimum carry forward and the merchant is notified (D-26, new FR-291). Staging uses the real telecom SMS gateway with a test-number allow-list (D-34, NFR-69).
 
 **Change log v0.2 (29 Dec 2026, from the cross-check in doc 10):** FR-007 clarified (lock is per number). FR-033 extended to field agents by FR-290. FR-094 changed to match decision D-5 (stock reserved at placement). FR-155 adds `awaiting_payment`, the pickup path and failed delivery. FR-192/FR-193 timing noted (D-38). Wizard step count noted (D-39). New FR-284 to FR-290 and NFR-71 to NFR-74. Totals updated in section 10.
 
@@ -131,7 +133,7 @@ Merchant-first marketplace. Spare-part owners list stock; garages, mechanics and
 
 The "Complete Your Profile" wizard in the design has steps: Business Information → Location & Coverage → Services Offered/Product → Availability → Gallery → Terms & Verification.
 
-> **Note (v0.2, D-39 proposed):** for spare-part suppliers, docs 3 and 6 use **5 steps**: Business information → Location and coverage → Availability → Product and gallery → Agreement. "Services Offered" is P2 only. The step numbers in FR-062 to FR-070 follow the 5-step order.
+> **Decision v0.3 (D-39, owner: "as simple as possible"):** the spare-part supplier wizard has **3 steps**: (1) Business → (2) Shop location, hours and photo → (3) Review and agree. The first product is **not** part of the wizard: the merchant adds parts from the dashboard, also while waiting for approval. Working hours start pre-filled (Monday to Saturday, 08:30 to 18:00) so most merchants only confirm them. "Services Offered" is P2 only. The design (6 steps) must be updated to match (doc 6).
 
 | ID | Requirement | Priority | Phase | UC |
 |---|---|---|---|---|
@@ -142,10 +144,10 @@ The "Complete Your Profile" wizard in the design has steps: Business Information
 | FR-064 | Business license upload accepts PDF/JPG/PNG up to 10 MB. Unsupported or corrupted files are rejected with a clear message. | Must | P1 | UC-03 |
 | FR-065 | Step 2 collects shop address*, sub-city*, woreda*, map pin* and a "Pickup/Delivery support" toggle. Sub-city options are a dropdown; woreda is limited to valid values for the sub-city. | Must | P1 | UC-03 |
 | FR-066 | The map pin shows coordinates and a reverse-geocoded address; the merchant can drag it. A pin outside configured service zones shows a warning. | Must | P1 | UC-03 |
-| FR-067 | Step 3 (Availability) collects working days (each day only once), opening and closing time per day, and an "Accept urgent orders" toggle. "24 hours" is a valid option. | Must | P1 | UC-03 |
+| FR-067 | Step 2 also collects availability: working days (each day only once), opening and closing time per day, and an "Accept urgent orders" toggle. "24 hours" is a valid option. | Must | P1 | UC-03 |
 | FR-068 | Closing time must be after opening time; an overnight shift is expressed as a separate "24 hours" option. | Must | P1 | UC-03 |
-| FR-069 | A merchant can upload up to 10 shop photos (JPG/PNG, 5 MB each) with title and description; at least 1 is required for verification. | Must | P1 | UC-03 |
-| FR-070 | Final step shows the Merchant Agreement (see section 4). "Complete" is disabled until the user has scrolled to the end and ticked acceptance. | Must | P1 | UC-03 |
+| FR-069 | Step 2 asks for at least 1 shop photo (required for verification). More photos, up to 10 (JPG/PNG, 5 MB each) with optional title and description, can be added later from shop settings. | Must | P1 | UC-03 |
+| FR-070 | Step 3 shows a short summary of steps 1 and 2 (with "Edit" links) and the Merchant Agreement (see section 4). "Complete" is disabled until the user has scrolled to the end and ticked acceptance. | Must | P1 | UC-03 |
 | FR-071 | On "Complete" the shop moves to status **Pending verification** and the merchant sees "We will review within [X] hours". | Must | P1 | UC-03 |
 | FR-072 | An Admin can approve, reject with reason, or request more info. The merchant is notified by push and SMS. Approval sets the **Verified** badge. | Must | P1 | UC-03 |
 | FR-073 | A rejected merchant can edit and resubmit; previous rejection reasons stay visible. | Must | P1 | UC-03 |
@@ -174,7 +176,7 @@ The "Complete Your Profile" wizard in the design has steps: Business Information
 | FR-091 | A merchant can export their listings and orders to CSV. | Should | P1 | UC-04 |
 | FR-092 | A merchant can mark a listing out of stock in one tap; it is removed from search results immediately. | Must | P1 | UC-04 |
 | FR-093 | Quantity reaching a merchant-set threshold (default 2) sends a low-stock alert. | Must | P1 | UC-04 |
-| FR-094 | ~~Stock is decremented when a merchant accepts an order and restored if the order is cancelled, rejected or returned.~~ **Changed v0.2 (D-5, D-37):** Stock is **reserved** when the order is placed (so two buyers cannot buy the same unit), stays reserved through acceptance, and leaves stock when the order is delivered (or collected, for pickup). A cancel, reject, merchant timeout, failed payment or failed delivery releases the reservation. A returned part that the merchant confirms goes back into stock. | Must | P1 | UC-06 |
+| FR-094 | ~~Stock is decremented when a merchant accepts an order and restored if the order is cancelled, rejected or returned.~~ **Changed v0.3 (D-5, D-37 decided):** Stock is **reserved** when the order is placed, so two buyers cannot buy the same unit. It **leaves the shop's count when the payment is confirmed**: for Telebirr, when Telebirr confirms the payment; for cash on delivery, when the cash is recorded (by the rider at the door, or by the merchant at pickup). Before payment, a cancel, reject, merchant timeout, failed payment or failed delivery releases the reservation. After payment, a cancel, reject or timeout puts the items back into stock in the same step as the refund. A returned part that the merchant confirms goes back into stock. Every stock change is idempotent: the same change for the same order line is applied only once, even if a request, webhook or job runs again (doc 4 `StockMovement`). | Must | P1 | UC-06 |
 | FR-095 | Listings not updated for 14 days (configurable) prompt the merchant to confirm stock; after 21 days they are auto-hidden until confirmed. | Must | P1 | UC-04 |
 | FR-096 | Each listing records last-updated time and price/quantity history (who, when, before, after). | Should | P1 | UC-04 |
 | FR-097 | Listings under the same part but different options (e.g. tyre size, brand) are variants of one product, each with its own price and stock. | Should | P1 | UC-04 |
@@ -404,6 +406,7 @@ The "Complete Your Profile" wizard in the design has steps: Business Information
 | FR-288 | The buyer can see the current delivery code in the order screen and can ask for a new one. A new code replaces the old one, which stops working at once. The code is never shown to the merchant or rider. | Must | P1 | UC-08 |
 | FR-289 | If a person proves (through support) that they now own a phone number used by an older account, the older account is frozen, its sessions are revoked, and the number is released after staff review. Orders, payouts and data of the older account are never transferred to the new person. | Should | P1 | UC-02 |
 | FR-290 | Field-agent accounts must also use TOTP multi-factor authentication (extends FR-033). | Must | P1 | UC-17 |
+| FR-291 | A merchant whose net payout is below the minimum payout amount (config, D-26) is not paid in that batch. The amount carries forward to the next batch, and the merchant is notified by push and SMS and sees it in the statement ("ETB X carried to next payout"). | Must | P1 | UC-15 |
 
 ### 2.15 Phase 2 requirements (shown in the design, not built in P1)
 
@@ -475,7 +478,7 @@ Targets are for the Phase 1 pilot unless noted. "Verified by" says how the team 
 | NFR-32 | Security | Staff tools are reachable only with MFA and, where possible, an IP allow-list or VPN. | Config review |
 | NFR-33 | Privacy | Collect the minimum data needed; no sale of personal data; third-party SDKs are listed and reviewed. | Privacy review |
 | NFR-34 | Privacy | Phone numbers are masked in lists and shared between buyer, merchant and rider only while an order is active (masked calling is P2). | Test |
-| NFR-35 | Privacy | Data is hosted per applicable Ethiopian data-location rules (verify with legal); the hosting region is chosen after a latency check. | Legal sign-off |
+| NFR-35 | Privacy | Data is hosted per applicable Ethiopian data-location rules (verify with legal); the hosting region is chosen after a latency check. **Decision v0.3 (D-7):** Supabase (managed PostgreSQL) for now, in the region with the lowest latency from Addis Ababa. Legal review of the location is still needed before scale-up; the schema does not depend on the host, so a move is a data migration only. | Legal sign-off |
 | NFR-36 | Privacy | Location is collected only with consent and only when needed; rider tracking stops when offline. | Test |
 | NFR-37 | Privacy | A data inventory lists each personal data field, purpose, lawful basis, storage place and retention period. | Document review |
 | NFR-38 | Data retention | Retention defaults (confirm with legal): OTP and login logs 90 days; call logs 1 year; orders, payments, receipts and ledger 7 years; audit logs 5 years; uploaded documents until 2 years after account closure; deleted-account personal data erased within 30 days. | Retention job test |
@@ -509,7 +512,7 @@ Targets are for the Phase 1 pilot unless noted. "Verified by" says how the team 
 | NFR-66 | Maintainability | Old mobile app versions keep working or show a clean "please update" screen via a minimum-version check. | Test |
 | NFR-67 | Compliance | Legal review before launch covers: e-commerce licence, payment and holding of customer funds, delivery, data protection, SMS sender registration, consumer returns. | Legal sign-off |
 | NFR-68 | Cost control | SMS, maps and push usage have monthly budgets with alerts at 80%; OTP and notification volumes are monitored for abuse. | Billing alerts |
-| NFR-69 | Testability | A payment sandbox, seed data, test accounts for every role and a staging SMS sink are available. | Staging check |
+| NFR-69 | Testability | A payment sandbox, seed data and test accounts for every role are available. Staging sends SMS through the real telecom gateway, but **only to an allow-list of team test numbers**; any other number is logged and dropped (D-34). | Staging check |
 | NFR-70 | Supportability | Admin has tools to resend an SMS/OTP, reset a session, unlock an account and replay a failed notification without developer help. | Ops walkthrough |
 | NFR-71 | Accessibility | (Added v0.2, D-48 proposed) Target WCAG 2.2 AA for web and, where it applies, mobile. This adds: target size at least 24×24 px (our 48 dp rule already meets it), focus never hidden behind sticky bars, no need to retype data already entered, and accessible sign-in (paste and password managers allowed in OTP and password fields). | Audit |
 | NFR-72 | Security | (Added v0.2) The API reads the client IP only from the known proxy hops (`trust proxy` set to the exact count). Rate limits use a shared store and key on account, phone and device first, because many Ethiopian mobile users share one public IP (carrier-grade NAT). IP-only limits are set high and only stop floods. | Config review, test |
@@ -755,7 +758,7 @@ People may assume these exist. They are **not** in P1 and must not be built or p
 
 ## 9. Open Questions (to settle before freezing this SRS)
 
-1. Which Telebirr API or aggregator, and what settlement time and fees apply to merchant payouts?
+1. Which Telebirr API or aggregator, and what settlement time and fees apply to merchant payouts? **Answered (D-6):** Meda Garage pays the Telebirr fee (never deducted from the merchant), and the money arrives at transaction time. Which API or aggregator is still open.
 2. Is the TIN mandatory for every parts merchant, and which licences must be uploaded?
 3. Who sets the delivery fee zone table and the rider pay model?
 4. What are the COD limits for new and returning customers, and the rider cash limit?
@@ -766,7 +769,7 @@ People may assume these exist. They are **not** in P1 and must not be built or p
 9. One app with roles or separate apps for Buyer, Merchant and Rider?
 10. Is the rider an employee or contractor, and what deposit or guarantor is required?
 11. Retention periods in NFR-38: which are legal minimums in Ethiopia?
-12. Which Ethiopian data-protection and e-commerce rules apply, and must data be hosted in-country?
+12. Which Ethiopian data-protection and e-commerce rules apply, and must data be hosted in-country? (For now: Supabase, D-7. Legal review still needed.)
 13. Should Google/Facebook users be required to verify phone before browsing, or only before ordering? (FR-017 assumes before ordering.)
 14. What is the merchant response window and the Admin SLA for disputes?
 15. Who owns the brand, domain, app store accounts and cloud accounts? (Recommended: Meda Garage.)
@@ -787,7 +790,7 @@ More open decisions found in the cross-check (D-36 to D-50) are listed in doc 10
 | UC-06 | FR-124 to FR-147, FR-287 |
 | UC-07 | FR-148 to FR-159 |
 | UC-08 | FR-160 to FR-182, FR-288 |
-| UC-09, UC-15 | FR-140 to FR-144, FR-169 to FR-172, FR-225 to FR-228 |
+| UC-09, UC-15 | FR-140 to FR-144, FR-169 to FR-172, FR-225 to FR-228, FR-291 |
 | UC-10, UC-11 | FR-183 to FR-199 |
 | UC-12 | FR-055 to FR-057, FR-200 to FR-208 |
 | UC-13 | FR-209 to FR-218, FR-229 to FR-237, FR-285, FR-286 |
@@ -796,4 +799,4 @@ More open decisions found in the cross-check (D-36 to D-50) are listed in doc 10
 | UC-17 | FR-074, FR-290 |
 | UC-18 to UC-20 | FR-263 to FR-283 (P2) |
 
-*Totals (v0.2): 290 functional requirements (268 tagged P1, 22 tagged P2), 74 non-functional requirements, 50 edge-case scenarios.*
+*Totals (v0.3): 291 functional requirements (269 tagged P1, 22 tagged P2), 74 non-functional requirements, 50 edge-case scenarios.*

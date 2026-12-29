@@ -1,6 +1,6 @@
 # 4. Database Requirements and ER Diagram
 
-**Project:** Meda Garage · **Status:** Final draft v1.1 (for review, updated after the doc 10 cross-check) · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Final draft v1.2 (for review, updated with owner decisions D-6, D-7, D-26, D-37, D-39) · **Date:** 29 Dec 2026
 **Phase:** P1 for entities 4.2.1 to 4.2.12 and all constraints. P2 entities are in 4.2.13 and are not in the first migration.
 **Depends on:** 3. Use Cases · SRS section 2, 3 (NFR-12, NFR-13, NFR-14, NFR-15, NFR-16, NFR-23, NFR-38, NFR-39)
 **Feeds into:** `prisma/schema.prisma`, 5. API, 8. Function spec, 9. Test plan
@@ -22,7 +22,24 @@
 | No hard delete of money or audit | Orders, payments, ledger, payouts and audit log are never hard-deleted. | FR-046, NFR-39 |
 | Soft delete | Listings, files and addresses use `deletedAt`. Hidden by default in every query. | FR-246, checklist 1.4 |
 | Secrets | Passwords, OTP codes, delivery codes and refresh tokens are stored only as hashes. Provider tokens are encrypted at rest. | NFR-18, NFR-23 |
+| Hosting | Supabase managed PostgreSQL for now (D-7). See 4.0.1. | NFR-35 |
 | Personal data | Phone, ID and licence fields are encrypted at rest (AES-256-GCM, key in secrets manager, key id stored with the value so keys can rotate). An encrypted value is different every time, so it can never be unique or searched; every encrypted field that needs lookup or uniqueness has a separate `…BlindIndex` column (keyed HMAC) that holds the unique index. | NFR-23, NFR-24 |
+
+### 4.0.1 Supabase rules (D-7, "Supabase for now")
+
+Supabase is only the database host (and, by default, the private file store). The API in this repo stays the **only** way in.
+
+| Rule | Detail |
+|---|---|
+| Postgres version | Use the major version of the Supabase project (16 or newer). CI runs the same major version with PostGIS (doc 9, 9.1.2). |
+| Extensions | Enable `postgis` (shop and zone geography) and `pg_trgm` (search) in the first migration. |
+| Connections | The app uses the **pooled** connection string (`DATABASE_URL`, transaction mode). Prisma migrations use the **direct** connection (`DIRECT_URL`). No session-level features through the pooler: no session advisory locks, no `LISTEN/NOTIFY`, `SET LOCAL` only. The job queue uses `FOR UPDATE SKIP LOCKED` inside one transaction, which works with the pooler. |
+| No direct client access | Do **not** use Supabase Auth, the auto-generated Data API (PostgREST), GraphQL or Realtime for app data. App tables live in a schema that the Data API does not expose (for example `app`), the Data API is turned off for it, and Row Level Security is enabled with **no** policies as a second lock. The `service_role` key and database password are server secrets only; they never go into web or mobile apps. |
+| Roles | Create the app role, the `retention_job` role and the audit grants (DB-11, DB-20) in a hand-written migration. The app never connects as `postgres`. |
+| Backups | A paid plan with daily backups (meets NFR-07: RPO 24 h). The restore drill restores into a separate Supabase project, never over production (doc 9, T-NFR-06). |
+| Region | The available region with the lowest latency from Addis Ababa, measured before go-live. Legal review of the location is still open (NFR-35). |
+| Files | Private Supabase Storage buckets with signed URLs, behind `src/integrations/storage/` so the store can change later (FR-247). Licences and ID files are never in a public bucket. |
+| Leaving Supabase | Nothing in the schema is Supabase-specific, so a move is a standard Postgres dump and restore. |
 
 ---
 
@@ -116,6 +133,7 @@
 | 84 | ShopChangeRequest | Pending change to licence, TIN or address while old data stays live (FR-078) | Merchant | P1 |
 | 85 | SearchSynonym | English and Amharic terms and spellings that mean the same part (FR-105) | Catalog | P1 |
 | 86 | ListingSearch | Denormalised search row per live listing (performance, NFR-01) | Catalog | P1 |
+| 87 | StockMovement | One row per stock change per order line; makes every stock change idempotent (D-37) | Catalog | P1 |
 
 ---
 
@@ -268,9 +286,9 @@ Unique: (`userId`, `role`) where `revokedAt` is null (partial unique index).
 | tinEncrypted | Bytes | unique via blind index | FR-063 |
 | tinBlindIndex | String | unique among active shops | Duplicate TIN flagged (FR-063) |
 | status | Enum ShopStatus | see 4.4 | Starts `draft` while the wizard is not finished |
-| onboardingStep | Int | 1 to 5, default 1 | Wizard resume point (FR-061) |
+| onboardingStep | Int | 1 to 3, default 1 | Wizard resume point (FR-061). 3 steps: business, shop, review and agree (D-39). |
 | description | String? | max 1000 | |
-| maxOrdersPerDay | Int? | ≥ 1 | Wizard field (doc 6 onboard-3). Informational in P1. |
+| maxOrdersPerDay | Int? | ≥ 1 | Optional, set in shop settings (not in the wizard). Informational in P1. |
 | missedOrderCount | Int | default 0 | Merchant timeouts (FR-150) |
 | storageQuotaImages | Int | default 500 | FR-248 |
 | createdByAgentId | String? | FK → User.id | Field agent (FR-074) |
@@ -343,7 +361,19 @@ Constraints (also in DB as `CHECK`):
 - `priceSantim > 0`
 - Unique (`shopId`, `partId`, `condition`) where `deletedAt` is null and `status <> 'archived'`. This makes bulk import idempotent (FR-089).
 
-Note: "available stock" = `quantity - reservedQuantity`. Placing an order (doc 5, `POST /orders`) increments `reservedQuantity`. Accepting it does not change stock. **Delivery** (or customer pickup) decrements `quantity` and `reservedQuantity` (D-37 proposed; earlier drafts said "completion", which double-counted returns opened before completion). Cancelling, rejecting, a merchant timeout, a failed payment or a failed delivery only decrements `reservedQuantity`. A return that the merchant confirms as received adds to `quantity`. See doc 8 F-19. SRS FR-094 was updated in v0.2 to match (D-5).
+Note: "available stock" = `quantity - reservedQuantity`. Stock moves (D-5, **D-37 decided**: stock leaves at payment):
+
+| Event | Change | Movement kind |
+|---|---|---|
+| Order placed (`POST /orders`) | `reservedQuantity + qty` | `reserve` |
+| Payment confirmed: Telebirr paid (doc 8 F-23); COD cash recorded by the rider (F-28) or by the merchant at pickup (F-50) | `quantity − qty`, `reservedQuantity − qty` | `consume` |
+| Cancel, reject, timeout, failed payment or failed delivery **before** payment | `reservedQuantity − qty` | `release` |
+| Cancel, reject, timeout or failed delivery **after** payment (Telebirr only, because COD is paid at the door) | `quantity + qty`, in the same transaction as the refund | `restock` |
+| Return received by the merchant and accepted | `quantity + qty` | `return_restock` |
+
+Accepting an order does not change stock. Completion does not change stock. SRS FR-094 was updated in v0.3 to match.
+
+**StockMovement** (idempotency for stock): `id`, `orderItemId` (FK), `returnId?` (FK, only for `return_restock`), `listingId`, `variantId?`, `kind` (`reserve`, `release`, `consume`, `restock`, `return_restock`), `quantity` (> 0), `createdAt`. Unique (`orderItemId`, `kind`) for the first four kinds; unique (`returnId`, `orderItemId`) for `return_restock`. Every stock function inserts this row first with `ON CONFLICT DO NOTHING` in the same transaction; if no row was inserted, the change was already made and the function does nothing. So a repeated request, a duplicate Telebirr callback, an offline-sync replay or a re-run job can never move stock twice. Allowed sequences per order line: `reserve` → (`consume` → optional `restock`) or `release`. A `consume` after a `release` (or the reverse) is rejected as a bug and alerts the team. Append only.
 
 Variants rule: if a listing has variants, stock lives **only** on `ListingVariant`. The Listing's `quantity` and `reservedQuantity` are then kept at the sum of its variants (read-only, updated in the same transaction) and are never reserved directly. This stops double reservation.
 
@@ -443,6 +473,7 @@ Check constraints: `grandTotalSantim = itemsSubtotalSantim - discountSantim - pr
 | providerRef | String? | unique when not null | Provider transaction id |
 | providerStatusRaw | String? | | For support, no secrets |
 | paidAt | DateTime? | | |
+| providerFeeSantim | Int? | ≥ 0 | Telebirr fee for this payment, from the provider response or the fee table in config. Paid by Meda Garage (D-6). |
 | expiresAt | DateTime? | | Pending limit (SC-25) |
 | version | Int | | |
 
@@ -458,18 +489,22 @@ Constraint: only one payment row with status `paid` per order (partial unique in
 |---|---|---|---|
 | id | String | PK | |
 | entryGroupId | String | index | All lines of one event share it |
-| account | Enum (`customer_receivable`, `merchant_payable`, `merchant_receivable`, `platform_revenue`, `promo_expense`, `rider_cash_held`, `cash_discrepancy`, `platform_cash_clearing`, `refund_payable`, `provider_clearing`) | | `merchant_receivable` holds negative net payouts carried forward; `cash_discrepancy` holds COD differences (doc 8 F-28). |
+| account | Enum (`customer_receivable`, `merchant_payable`, `merchant_receivable`, `platform_revenue`, `promo_expense`, `payment_fee_expense`, `rider_cash_held`, `cash_discrepancy`, `platform_cash_clearing`, `refund_payable`, `provider_clearing`) | | `merchant_receivable` holds negative net payouts carried forward; `cash_discrepancy` holds COD differences (doc 8 F-28); `payment_fee_expense` holds Telebirr fees, paid by Meda Garage (D-6). |
 | direction | Enum (`debit`, `credit`) | | |
 | amountSantim | BigInt | > 0 | |
 | merchantId | String? | FK → Shop.id | |
 | riderId | String? | FK | |
 | orderId | String? | FK | |
-| reason | Enum (`sale`, `commission`, `refund`, `return_adjustment`, `payout`, `cash_in`, `cash_deposit`, `correction`) | | |
+| reason | Enum (`sale`, `commission`, `refund`, `return_adjustment`, `payout`, `cash_in`, `cash_deposit`, `provider_fee`, `correction`) | | |
 | createdAt | DateTime | | |
 
 CHECK per `entryGroupId`: sum of debits = sum of credits (enforced in service, checked by daily job, NFR-14). Append only. Corrections are new entries (reason `correction`).
 
-**Payout**: `id`, `batchId`, `shopId`, `grossSantim`, `commissionSantim`, `adjustmentSantim` (can be negative), `carriedForwardSantim` (≤ 0, amount moved to `merchant_receivable` when net would be negative), `netSantim` (≥ 0), `status` (`queued`, `approved`, `sent`, `failed`, `exception`), `attemptCount`, `providerRef?`, `paidAt?`. Unique (`batchId`, `shopId`).
+Idempotency: `entryGroupId` is built from the business event, not random, for example `payment_paid:<paymentId>`, `cash_in:<cashEntryId>`, `refund:<refundId>`, `payout:<payoutId>`. Unique (`entryGroupId`, `account`, `direction`) stops a retried handler from posting the same event twice (DB-27).
+
+Telebirr money (D-6): Meda Garage pays the Telebirr fee; the merchant's amount is never reduced by it. The money arrives at transaction time, so on `paid`: debit `provider_clearing` (amount), credit `customer_receivable`; and debit `payment_fee_expense`, credit `provider_clearing` (fee). Commission is still computed on the items amount (D-24). Finance reconciles `provider_clearing` daily against the Telebirr statement (NFR-14).
+
+**Payout**: `id`, `batchId`, `shopId`, `grossSantim`, `commissionSantim`, `adjustmentSantim` (can be negative), `carriedForwardSantim` (≤ 0, amount moved to `merchant_receivable` when net would be negative), `belowMinimumSantim` (≥ 0, a positive net below the minimum payout that is carried to the next batch instead of paid, FR-291, D-26), `netSantim` (≥ 0; 0 when carried), `status` (`queued`, `approved`, `sent`, `failed`, `exception`, `carried_forward`), `attemptCount`, `providerRef?`, `paidAt?`. Unique (`batchId`, `shopId`). A `carried_forward` row is never exported; the next batch adds its amount and the merchant gets a notification (FR-291).
 
 **PayoutBatch**: `id`, `periodFrom`, `periodTo`, `status` (`draft`, `pending_approval`, `approved`, `exported`, `completed`), `totalNetSantim`, `createdById`, `approvedById?` (must differ from creator when above limit, FR-228), `approvedAt?`, `exportedAt?`, `fourEyesLimitSnapshot` (copied from config when the batch is built). Rule: `approvedById <> createdById` when `totalNetSantim > fourEyesLimitSnapshot`. A plain CHECK cannot read config, so the batch stores the limit and a trigger enforces the rule.
 
@@ -762,6 +797,8 @@ Hand-written SQL migrations hold these. Prisma cannot express all of them, so th
 | DB-24 | `User.phoneBlindIndex` unique (not the encrypted phone) | FR-012 |
 | DB-25 | `DeviceToken.token` unique | FR-200 |
 | DB-26 | Payout batch four-eyes rule (trigger using `fourEyesLimitSnapshot`) | FR-228 |
+| DB-27 | `LedgerEntry` unique (`entryGroupId`, `account`, `direction`) | NFR-14, no double posting |
+| DB-28 | `StockMovement` unique (`orderItemId`, `kind`) for `reserve`, `release`, `consume`, `restock`; unique (`returnId`, `orderItemId`) for `return_restock` | D-37, no double stock change |
 
 ---
 
@@ -834,11 +871,12 @@ Account deletion rules:
 
 ## 4.8 Migration notes (for the first `prisma migrate dev` run)
 
-- Seed data required before the app starts: one `City` (Addis Ababa), `Category` tree, the `PolicyDocument` rows at version `2026.12.1` (draft text, marked not final), the `ConfigVersion` defaults (commission 7 percent, merchant response 10 minutes, rider offer 2 minutes, return window 24 hours, COD new-user limit, rider cash limit), and at least one `Super admin` account with TOTP.
+- Seed data required before the app starts: one `City` (Addis Ababa), `Category` tree, the `PolicyDocument` rows at version `2026.12.1` (draft text, marked not final), the `ConfigVersion` defaults (commission 7 percent, merchant response 10 minutes, rider offer 2 minutes, return window 24 hours, COD new-user limit, rider cash limit, minimum payout amount (value to confirm, D-26), Telebirr fee table (D-6)), and at least one `Super admin` account with TOTP.
 - The partial unique indexes, CHECK constraints, and the `AuditLog` role grant are not in the Prisma schema language. Write them in a hand-written SQL migration and keep the migration file in the same PR (repo rule: DB changes need a migration).
 - Money columns migrate from any earlier float columns to `Int` santim. There are no earlier columns in this new project, so the migration is only the create path.
 - P2 tables (4.2.13) are NOT in the first migration. They come in a later migration after the go decision.
-- Run `prisma migrate deploy` (not `migrate dev`) on staging and production. Never run `migrate dev` against a shared database.
+- Run `prisma migrate deploy` (not `migrate dev`) on staging and production, using `DIRECT_URL` (Supabase direct connection, not the pooler). Never run `migrate dev` against a shared database.
+- First migration on Supabase: enable `postgis` and `pg_trgm`, create the `app` schema, roles and grants, and turn Row Level Security on for every table (4.0.1).
 - Test every migration on a copy of realistic seed data before pilot (checklist 5.3, the "migrations against realistic data" item).
 - Migration rollback: each migration has a down script or a written forward-fix plan. The runbook is in NFR-65.
 
@@ -872,10 +910,11 @@ Account deletion rules:
 |---|---|---|---|
 | D-2 | Password hash: Argon2id or bcrypt (NFR-18 allows both) | Argon2id. Use bcrypt only if the team cannot run the native module in CI. | Backend lead |
 | D-5 | How stock is held: `reservedQuantity` (above) or decrement at accept only | Keep `reservedQuantity`. It prevents a second merchant or buyer from taking the same unit while payment is pending, and it fits SC-27. | Backend lead, product |
-| D-6 | Telebirr settlement and fees (SRS open question 1) | Needed before the `payouts` schema is final. Until then the schema holds the fields, not the rules. | Product, finance |
-| D-7 | Storage for Ethiopian data-location rule (NFR-35) | Pick a region after legal review. Schema does not change. | Legal, DevOps |
+| D-6 | Telebirr settlement and fees | **Decided:** Meda Garage pays the fee (`payment_fee_expense`); money arrives at transaction time. | Owner |
+| D-7 | Where data is stored | **Decided for now:** Supabase (4.0.1). Legal review of the location still open; schema does not change. | Owner; legal later |
 | D-8 | Whether `City` is in the first release | Yes, one row. Costs little and matches NFR-12. | Product |
-| D-37 | When stock leaves `quantity` | At `delivered` (pickup: when collected). Completion is too late: a return opened before completion would add stock that was never removed. | Backend lead |
+| D-37 | When stock leaves `quantity` | **Decided:** when the payment is confirmed (Telebirr paid, or COD cash recorded). Idempotent through `StockMovement`. | Owner |
+| D-26 | Minimum payout | **Decided:** below the minimum, carry to the next batch and notify (FR-291). The amount itself is still to confirm. | Owner, finance |
 | D-38 | Review and return timing | Reviews from `delivered`; returns only from `delivered` inside the window. | Product |
 | D-44 | COD limit source | ConfigVersion by customer tier only; zone field removed. | Finance, Ops |
 | D-47 | Who pays for promo discounts | Platform (`promo_expense`); commission is on the amount before the promo. | Finance |

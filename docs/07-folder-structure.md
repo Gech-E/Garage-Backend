@@ -1,8 +1,8 @@
 # 7. Folder and File Structure
 
-**Project:** Meda Garage · **Status:** Final draft v1.1 (for review, updated after the doc 10 cross-check) · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Final draft v1.2 (backend only, D-40 decided) · **Date:** 29 Dec 2026
 **Phase:** P1 for sections 7.0 to 7.9. P2 files are in 7.10 and are not created in the P1 build.
-**Depends on:** 4. Database, 5. API, 6. Frontend
+**Depends on:** 4. Database, 5. API
 **Feeds into:** PR reviews (Template Steward and PR Steward), 8. Function spec, 9. Test plan
 
 > This is the file list the reviewers check every PR against. A file in a PR that is not listed here is a question for the team, not an assumption. Add the file to this doc in the same PR.
@@ -11,52 +11,15 @@
 
 ## 7.0 Repository layout
 
-> **Important (D-40, proposed):** This GitHub repository (`Garage-Backend`) is the **backend only**. Its code is at the root (`src/`, `prisma/`, `tests/`), not in `backend/`. The tree below is the target layout for the whole product. If D-40 is accepted, `web/`, `mobile/` and the shared packages live in their own repositories, and `packages/contracts` is published as a private npm package.
->
-> Path mapping for this repository: `backend/src/…` in this doc = `src/…` here; `backend/prisma/` = `prisma/`; `backend/tests/` = `tests/`; `packages/money` = `src/money/` (copied in) until a shared package exists.
->
-> "The worksim repo" in this doc means the team's earlier project. Its rules (AGENTS.md, no npm workspaces, raw-body webhooks) are reused here.
+This repository (`Garage-Backend`) is the **backend only** (D-40, decided). The web dashboards and the mobile apps live in their own repositories, with their own folder docs. They talk to this backend only through the HTTP API in doc 5, described by `openapi/openapi.yaml`.
+
+"The worksim repo" in this doc means the team's earlier project. Its rules (AGENTS.md, raw-body webhooks, `middlewares/` folder) are reused here.
 
 ```
-meda-garage/
-├── backend/          Node 22 LTS, Express 5, TypeScript, Prisma, PostgreSQL 16
-├── web/              React 19, Vite, TypeScript, Tailwind, shadcn/ui, TanStack Query, Zustand
-│                     Contains: admin dashboard, merchant web, public legal pages
-├── mobile/           React Native with Expo, TypeScript (D-14)
-│   ├── src/shells/customer/
-│   ├── src/shells/merchant/
-│   └── src/shells/rider/
-├── packages/
-│   ├── contracts/    Shared TypeScript types and Zod schemas for API shapes (single source)
-│   ├── money/        Santim math, display formatting, fee and discount helpers (pure, no I/O)
-│   └── i18n/         String tables: en and am
-├── e2e/              Browser and device end-to-end tests
-├── infra/            Deployment, environment templates, backup and alert configs
-├── docs/             This documentation set (docs 3 to 9), SRS, runbooks
-├── .github/          CI workflows, PR template, CODEOWNERS
-├── .husky/           Pre-commit and pre-push hooks
-├── AGENTS.md         Rules for AI tools (copy the pattern from the team repo)
-└── README.md
-```
-
-**Rules**
-
-- `backend/`, `web/` and `mobile/` each have their own `package.json` and lockfile. They are **not** one npm workspace (same rule as the worksim repo, so dependencies never leak between apps). `packages/*` is consumed by copy-in versioned release, or by a path alias the team agrees on (D-18).
-- No app code at repo root.
-- `packages/money` has no database, HTTP or time access. Every function takes its inputs as arguments. This keeps money rules easy to test (NFR-13).
-- `packages/contracts` is the only place the API shapes are written as code. Backend validates requests with them. Web and mobile use the same types. This enforces "API contract changes land on both sides together" (doc 5, team guideline).
-
----
-
-## 7.1 Backend (`backend/`)
-
-### 7.1.1 Top-level layout
-
-```
-backend/
+garage-backend/
 ├── prisma/
 │   ├── schema.prisma
-│   ├── migrations/             Prisma generated + hand-written SQL (DB-01 to DB-21)
+│   ├── migrations/             Prisma generated + hand-written SQL (DB-01 to DB-28)
 │   └── seed/                   Seed data (cities, categories, policies, config, admin)
 ├── src/
 │   ├── app.ts                  Express app factory (no listen here)
@@ -65,22 +28,44 @@ backend/
 │   ├── routes/                 Wiring only. No logic.
 │   ├── controllers/            Read request, call service, shape response
 │   ├── services/               Business rules. Calls repos and integrations.
-│   ├── repos/                  Prisma queries (see 7.1.4 note)
+│   ├── repos/                  Prisma queries (see 7.1.2 note)
 │   ├── middlewares/            Auth, roles, validation, rate limit, idempotency, errors
-│   ├── schemas/                Zod request schemas (re-export from packages/contracts)
+│   ├── schemas/                Zod request and response schemas (source of openapi/openapi.yaml)
 │   ├── serializers/            DB row to public API shape (no hidden fields leak)
-│   ├── money/                  Thin wrapper over packages/money with DB types
+│   ├── money/                  Pure money math in santim (no database, HTTP or time)
 │   ├── statemachines/          Order, delivery, shop, listing, payment transitions
-│   ├── integrations/           One file per external provider (see 7.1.5)
+│   ├── integrations/           One folder per external provider (Telebirr, SMS, push, storage, maps)
 │   ├── jobs/                   Worker entry, job handlers, scheduler (DB-backed)
 │   ├── webhooks/               Signature check and parsers (raw body)
 │   ├── security/               Hashing, OTP, encryption, token families, signed URLs
-│   ├── utils/                  Stateless helpers: ApiError, response envelope, time, ids
+│   ├── i18n/                   English and Amharic text for SMS, push and receipts (NFR-54)
+│   ├── utils/                  Stateless helpers: api-error, response envelope, clock, ids
 │   └── types/                  Express augmentation, shared internal types
-└── tests/                      Mirrors src/ exactly (7.1.6)
+├── tests/                      Mirrors src/ exactly (7.4); tests/integration/ for real-Postgres tests
+├── openapi/openapi.yaml        API contract for the web and mobile repos (NFR-65)
+├── infra/                      Deployment notes, env templates, backup and alert configs
+├── docs/                       This documentation set
+├── .github/                    CI workflows, PR template, CODEOWNERS
+├── .husky/                     Pre-commit and pre-push hooks
+├── AGENTS.md                   Rules for AI tools
+├── .env.example, .nvmrc, package.json, tsconfig.json
+└── README.md
 ```
 
-Note on folder name: the team template uses `middlewares/` (AGENTS.md in the worksim repo), while the doc 9 pattern uses `middleware/`. **Pick one before the first PR (D-19). This doc uses `middlewares/` to match the template.** The test folder must match.
+**Rules**
+
+- Node 22 LTS, Express 5, TypeScript, Prisma, PostgreSQL on Supabase (D-7, doc 4 4.0.1).
+- One `package.json` and lockfile at the root. No frontend code in this repo.
+- `src/money/` has no database, HTTP or time access. Every function takes its inputs as arguments. This keeps money rules easy to test (NFR-13).
+- `src/schemas/` is the only place the API shapes are written as code. Requests are validated with them, and `openapi/openapi.yaml` is generated from them. A change to the API changes the schema, the OpenAPI file and doc 5 in the same PR; the web and mobile repos update from that file.
+
+Note on folder name: the team template uses `middlewares/` (AGENTS.md in the worksim repo), while the doc 9 pattern uses `middleware/`. **This doc uses `middlewares/` (D-19).** The test folder must match.
+
+---
+
+## 7.1 Backend files
+
+The folder tree (old 7.1.1) is now in 7.0.
 
 ### 7.1.2 Layer rules (checked in review)
 
@@ -96,7 +81,7 @@ Note on folder name: the team template uses `middlewares/` (AGENTS.md in the wor
 | statemachines | nothing (pure) | Do I/O |
 | money | nothing (pure) | Read time or DB |
 
-Repo layer note: the team's template calls Prisma from services directly, and AGENTS.md says the repo layer is a deliberate open decision. This doc **adds** `repos/` for the money, stock and order paths only, because transaction and lock rules are easier to test there. Decision D-20: either add `repos/` everywhere or nowhere. Do not mix two patterns in one module.
+Repo layer note (7.1.2): the team's template calls Prisma from services directly, and AGENTS.md says the repo layer is a deliberate open decision. This doc **adds** `repos/` for the money, stock and order paths only, because transaction and lock rules are easier to test there. Decision D-20: either add `repos/` everywhere or nowhere. Do not mix two patterns in one module.
 
 ### 7.1.3 Backend files: identity and security
 
@@ -179,7 +164,7 @@ Repo layer note: the team's template calls Prisma from services directly, and AG
 | src/services/receipt.service.ts | Service | Receipt data and PDF render | tests/services/receipt.service.test.ts |
 | src/services/zone.service.ts | Service | Point in polygon, fee calc input | tests/services/zone.service.test.ts |
 | src/services/promo.service.ts | Service | Promo validation, one use | tests/services/promo.service.test.ts |
-| src/money/index.ts | Wrapper | Re-exports `packages/money` with Prisma BigInt conversion | tests/money/index.test.ts |
+| src/money/index.ts | Wrapper | Re-exports the money functions (7.5) with Prisma BigInt conversion | tests/money/index.test.ts |
 | src/statemachines/order.machine.ts | Pure | Allowed order transitions (doc 4, 4.4) | tests/statemachines/order.machine.test.ts |
 | src/statemachines/delivery.machine.ts | Pure | Rider steps | tests/statemachines/delivery.machine.test.ts |
 | src/statemachines/payment.machine.ts | Pure | Payment states | tests/statemachines/payment.machine.test.ts |
@@ -187,7 +172,7 @@ Repo layer note: the team's template calls Prisma from services directly, and AG
 | src/statemachines/listing.machine.ts | Pure | Listing states | tests/statemachines/listing.machine.test.ts |
 | src/statemachines/return.machine.ts | Pure | Return and dispute states | tests/statemachines/return.machine.test.ts |
 
-`packages/money` (shared, pure) holds `computeDisplayPrice`, `computeGrandTotal`, `computeDeliveryFee`, `computeCommission`, `toEtbString`. Tests live in `packages/money/tests/`.
+`src/money/` (pure) holds `computeDisplayPrice`, `computeGrandTotal`, `computeDeliveryFee`, `computeCommission`, `computeRefund`, `computePromoDiscount`, `toEtbString`. Tests live in `tests/money/` (7.5).
 
 ### 7.1.6 Backend files: returns, reviews, notifications, admin, finance, call center
 
@@ -272,7 +257,7 @@ Repo layer note: the team's template calls Prisma from services directly, and AG
 | src/services/pickup.service.ts | Service | Ready for pickup, pickup code check (doc 8, F-50) | tests/services/pickup.service.test.ts |
 | src/services/share.service.ts | Service | Public data for share pages (FR-284) | tests/services/share.service.test.ts |
 | src/jobs/complete-order.job.ts | Job | Move delivered orders to completed after the return window (doc 8, F-48) | tests/jobs/complete-order.job.test.ts |
-| openapi/openapi.yaml | Contract | OpenAPI 3.1 file made from `packages/contracts`; checked in CI against doc 5 | — |
+| openapi/openapi.yaml | Contract | OpenAPI 3.1 file made from `src/schemas/`; checked in CI against doc 5 | — |
 | src/app.ts | App | Express factory | tests/app.test.ts |
 | src/server.ts | Entry | Listen, graceful shutdown | tests/server.test.ts |
 
@@ -315,111 +300,42 @@ Webhook routes (step 8) are mounted **before** the JSON body parser, with a raw 
 
 ---
 
-## 7.2 Web (`web/`) — admin, merchant web, legal pages
+## 7.2 to 7.3 Web and mobile apps (not in this repository)
 
-```
-web/
-├── src/
-│   ├── main.tsx
-│   ├── App.tsx
-│   ├── routes/                 Route table (role-based, see doc 6)
-│   ├── pages/
-│   │   ├── admin/              overview, merchants, riders, orders, dispatch, disputes, moderation,
-│   │   │                       users, config, zones, flags, announcements, fitment, reports, audit, sms,
-│   │   │                       go-no-go, jobs
-│   │   ├── finance/            reconciliation, deposits, payouts, refunds, commission
-│   │   ├── agent/              search, order, calls
-│   │   ├── field/              shop-new
-│   │   ├── merchant/           dashboard, orders, parts, import, stock, returns, reviews,
-│   │   │                       statements, payouts, staff, settings
-│   │   ├── public/             legal pages, landing (P1 minimal)
-│   │   └── auth/               login, mfa
-│   ├── components/
-│   │   ├── ui/                 shadcn primitives (unmodified, team rule)
-│   │   ├── common/             shared (EmptyState, ErrorState, StatusChip, ConfirmDialog, ...)
-│   │   ├── money/              PriceText, MoneyInput
-│   │   ├── forms/              PhoneInput, OtpInput, PasswordInput
-│   │   ├── tables/             CursorTable, AuditTable
-│   │   ├── admin/              DispatchMap, ZoneEditor, ReasonDialog
-│   │   └── upload/             FileUploader
-│   ├── hooks/                  TanStack Query hooks (one per endpoint group)
-│   ├── lib/                    api client (cookies, no token in JS), query client, formatting
-│   ├── stores/                 Zustand: session user object only (no tokens)
-│   ├── schemas/                Re-export from packages/contracts
-│   ├── i18n/                   Uses packages/i18n
-│   └── styles/                 Tailwind config, tokens (from Figma Variables, D-16)
-├── tests/                      Mirrors src/ (7.4)
-└── e2e/                        Playwright (see doc 9)
-```
-
-Web rules:
-- Tokens live only in the session cookie. JS never reads them (team rule).
-- Protected routes check the session on load (`GET /users/me`), then role.
-- Tables use cursor pagination and show headers (NFR-49).
-
----
-
-## 7.3 Mobile (`mobile/`)
-
-```
-mobile/
-├── src/
-│   ├── app/                    Root, navigator, deep-link map (notification to screen)
-│   ├── shells/
-│   │   ├── customer/           Tabs: Home, Search, Orders, Favourites, Account
-│   │   ├── merchant/           Tabs: Dashboard, Orders, Parts, Returns, Account
-│   │   └── rider/              Tabs: Home, Job, Earnings, Cash, Account
-│   ├── screens/                One folder per screen key (doc 6, 6.4)
-│   ├── components/             Shared components (doc 6, 6.7)
-│   ├── hooks/                  Query hooks, offline queue hook
-│   ├── offline/                Queue (ordered, persisted, clientEventId), sync runner
-│   ├── storage/                Secure storage wrapper: Keychain and Keystore only (NFR-31)
-│   ├── push/                   Push token registration, notification handler
-│   ├── location/               Just-in-time permission with reason (FR-255), rider location sharing
-│   ├── i18n/                   Uses packages/i18n
-│   ├── theme/                  Tokens from Figma (D-16)
-│   └── api/                    Client, timeouts 15 s, Idempotency-Key helper, refresh logic
-├── __tests__/                  Mirrors src/ (7.4)
-├── e2e/                        Maestro or Detox flows (D-21)
-└── app.config.ts               Min version, no secrets (NFR-24)
-```
-
-Mobile rules:
-- No token in AsyncStorage or plain storage (NFR-31). Keychain or Keystore only.
-- Screenshots disabled on OTP and payout screens (NFR-31, Should).
-- Certificate pinning on API host (NFR-31, Should; decision D-22).
-- Bundle does not contain secrets. Secret scan in CI (NFR-24).
-- Each shell has its own size check (NFR-04).
+Not in this repository (D-40). Rules the backend relies on:
+- Web dashboards use httpOnly cookies and send `X-CSRF-Token` (doc 5, 5.1.1).
+- Mobile apps use Bearer tokens kept in Keychain or Keystore only, send `X-App-Version`, and keep the `Idempotency-Key` and `clientEventId` of every pending action until the server answers (doc 5, 5.1.3).
+- Both build their API client from `openapi/openapi.yaml`.
 
 ---
 
 ## 7.4 Tests folder rule
 
-- Test file path mirrors the source path exactly under `tests/` (backend, web) or `__tests__/` (mobile).
-- Integration tests with a real Postgres database live in `backend/tests/integration/` (they do not mirror one source file).
-- E2E tests live in `e2e/`.
-- Name pattern: `<name>.test.ts`. End-to-end: `<journey>.e2e.ts`.
+- Test file path mirrors the source path exactly under `tests/`.
+- Integration tests with a real Postgres database live in `tests/integration/` (they do not mirror one source file).
+- End-to-end journeys run from the web and mobile repos against staging (doc 9).
+- Name pattern: `<name>.test.ts`.
 - No test file is placed next to source code.
 
 ---
 
-## 7.5 Shared packages (`packages/`)
+## 7.5 Money, schemas and text (inside `src/`)
 
 | File | Purpose | Test file |
 |---|---|---|
-| packages/money/src/santim.ts | Parse and format ETB, santim ↔ ETB string | packages/money/tests/santim.test.ts |
-| packages/money/src/display-price.ts | `computeDisplayPrice(priceSantim, discountPercent)` | packages/money/tests/display-price.test.ts |
-| packages/money/src/fees.ts | `computeDeliveryFee(zone, distanceMeters)` with rounding | packages/money/tests/fees.test.ts |
-| packages/money/src/commission.ts | `computeCommission(gross, bps)` | packages/money/tests/commission.test.ts |
-| packages/money/src/totals.ts | `computeGrandTotal(items, discount, promo, fee)`: items − discount − promo + fee, never below 0 | packages/money/tests/totals.test.ts |
-| packages/money/src/refund.ts | `computeRefund(order, lines, reason)`: refund amount rules (doc 8, F-33) | packages/money/tests/refund.test.ts |
-| packages/money/src/promo.ts | `computePromoDiscount(code, itemsSubtotal)` (D-47) | packages/money/tests/promo.test.ts |
-| packages/contracts/src/auth.schema.ts | Register, login, OTP request and verify | packages/contracts/tests/auth.schema.test.ts |
-| packages/contracts/src/order.schema.ts | Place order, cart | packages/contracts/tests/order.schema.test.ts |
-| packages/contracts/src/delivery.schema.ts | Rider steps, delivery code (4 digits, FR-167), pickup code (6 characters, FR-287) | packages/contracts/tests/delivery.schema.test.ts |
-| packages/contracts/src/listing.schema.ts | Listing, price, discount range | packages/contracts/tests/listing.schema.test.ts |
-| packages/contracts/src/errors.ts | errorCode list (doc 5, 5.5) | packages/contracts/tests/errors.test.ts |
-| packages/i18n/src/en.json, am.json | Strings | Lint: same keys in both (NFR-54) |
+| src/money/santim.ts | Parse and format ETB, santim ↔ ETB string | tests/money/santim.test.ts |
+| src/money/display-price.ts | `computeDisplayPrice(priceSantim, discountPercent)` | tests/money/display-price.test.ts |
+| src/money/fees.ts | `computeDeliveryFee(zone, distanceMeters)` with rounding | tests/money/fees.test.ts |
+| src/money/commission.ts | `computeCommission(gross, bps)` | tests/money/commission.test.ts |
+| src/money/totals.ts | `computeGrandTotal(items, discount, promo, fee)`: items − discount − promo + fee, never below 0 | tests/money/totals.test.ts |
+| src/money/refund.ts | `computeRefund(order, lines, reason)`: refund amount rules (doc 8, F-33) | tests/money/refund.test.ts |
+| src/money/promo.ts | `computePromoDiscount(code, itemsSubtotal)` (D-47) | tests/money/promo.test.ts |
+| src/schemas/auth.schema.ts | Register, login, OTP request and verify | tests/schemas/auth.schema.test.ts |
+| src/schemas/order.schema.ts | Place order, cart | tests/schemas/order.schema.test.ts |
+| src/schemas/delivery.schema.ts | Rider steps, delivery code (4 digits, FR-167), pickup code (6 characters, FR-287) | tests/schemas/delivery.schema.test.ts |
+| src/schemas/listing.schema.ts | Listing, price, discount range | tests/schemas/listing.schema.test.ts |
+| src/schemas/errors.ts | errorCode list (doc 5, 5.5) | tests/schemas/errors.test.ts |
+| src/i18n/en.json, am.json | SMS, push and receipt text | Lint: same keys in both (NFR-54) |
 
 ---
 
@@ -427,10 +343,8 @@ Mobile rules:
 
 | File | Commit? | Contents |
 |---|---|---|
-| backend/.env.example | Yes | Variable names and fake values like `your_otp_pepper_here` |
-| backend/.env | No (gitignored) | Real local values |
-| web/.env.example | Yes | Public API base URL only |
-| mobile/app.config.ts | Yes | Public API base URL, min version, feature flags defaults |
+| .env.example | Yes | Variable names and fake values like `your_otp_pepper_here` |
+| .env | No (gitignored) | Real local values |
 | infra/env/staging.template | Yes | Names only |
 | infra/env/production.template | Yes | Names only |
 
@@ -438,7 +352,8 @@ Secrets list (names only, stored in the secrets manager, NFR-24):
 
 | Name | Used by |
 |---|---|
-| DATABASE_URL | Backend |
+| DATABASE_URL | Supabase **pooled** connection string, used by the app (doc 4, 4.0.1) |
+| DIRECT_URL | Supabase **direct** connection string, used only by `prisma migrate deploy` |
 | JWT_ACCESS_SECRET, JWT_KEY_ID | Auth (the current code reads `JWT_SECRET`; rename, doc 10 C-03) |
 | REFRESH_TOKEN_PEPPER | Hash of refresh tokens |
 | CSRF_SECRET | Web double-submit token |
@@ -451,11 +366,12 @@ Secrets list (names only, stored in the secrets manager, NFR-24):
 | TELEBIRR_APP_KEY, TELEBIRR_PRIVATE_KEY, TELEBIRR_PUBLIC_KEY | Request signing and callback verify (D-27) |
 | FCM_SERVICE_ACCOUNT | Push |
 | MAPS_API_KEY | Maps |
-| STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY | Object storage |
+| STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY | Object storage (Supabase Storage S3 keys for now) |
+| SUPABASE_SERVICE_ROLE_KEY | Server-only, if a Supabase admin API is used. Never in a client app. |
 | GOOGLE_CLIENT_ID, FACEBOOK_APP_ID, FACEBOOK_APP_SECRET | Social sign-in verify |
 | SENTRY_DSN | Error tracking |
 
-Non-secret config (in `.env.example` with real defaults): `CORS_ORIGINS`, `TRUST_PROXY_HOPS`, `PUBLIC_WEB_URL`, `SHARE_BASE_URL`, `LOG_LEVEL`, `NODE_ENV`.
+Non-secret config (in `.env.example` with real defaults): `SMS_ALLOWLIST` (staging only: team test numbers, D-34), `CORS_ORIGINS`, `TRUST_PROXY_HOPS`, `PUBLIC_WEB_URL`, `SHARE_BASE_URL`, `LOG_LEVEL`, `NODE_ENV`.
 
 Rule: The secret scan in CI blocks any value matching a known pattern. Log lines never contain these values (doc 9, security tests).
 
@@ -465,15 +381,15 @@ Rule: The secret scan in CI blocks any value matching a known pattern. Log lines
 
 Build in this order. Each file may depend only on files above it. This follows the team rule that dependent files must already exist.
 
-1. `backend/prisma/schema.prisma` and hand-written SQL for DB-01 to DB-21 (doc 4). Run migration on a test database.
-2. `packages/money/*` (pure, test first).
-3. `packages/contracts/*` (schemas).
-4. `backend/src/config/env.ts`, `utils/*`, `security/*` (pure helpers).
-5. `backend/src/statemachines/*` (pure).
-6. `backend/src/repos/*` for user, session, otp.
-7. `backend/src/services/otp.service.ts`, `session.service.ts`, `auth.service.ts`.
-8. `backend/src/middlewares/*` (auth, validate, error, request-id, rate-limit, idempotency).
-9. `backend/src/controllers/auth.controller.ts`, `backend/src/routes/auth.routes.ts`, `backend/src/app.ts`.
+1. `prisma/schema.prisma` and hand-written SQL for DB-01 to DB-28 (doc 4). Run migration on a test database.
+2. `src/money/*` (pure, test first).
+3. `src/schemas/*` and the OpenAPI generator.
+4. `src/config/env.ts`, `utils/*`, `security/*` (pure helpers).
+5. `src/statemachines/*` (pure).
+6. `src/repos/*` for user, session, otp.
+7. `src/services/otp.service.ts`, `session.service.ts`, `auth.service.ts`.
+8. `src/middlewares/*` (auth, validate, error, request-id, rate-limit, idempotency).
+9. `src/controllers/auth.controller.ts`, `src/routes/auth.routes.ts`, `src/app.ts`.
 10. Auth integration tests (doc 9, 9.3.6) must pass before continuing.
 11. `shop`, `listing`, `stock`, `search` services and repos.
 12. `cart`, `quote`, `order`, `order-acceptance`, `order-timeout`.
@@ -485,10 +401,8 @@ Build in this order. Each file may depend only on files above it. This follows t
 18. `notification` services and push and SMS gateways.
 19. `admin`, `config`, `zone`, `feature-flag`, `audit`, `go-no-go`.
 20. `agent`, `call`, `assisted-order`, `light-profile`, `field-shop`.
-21. `web/` admin and finance screens, then merchant web, then agent and field.
-22. `mobile/` customer shell, then merchant, then rider (rider last because it has the most offline rules).
-23. `e2e/` journeys (doc 9, 9.12).
-24. P2 only, after the go decision: booking, provider onboarding, escrow, warranty, fleet (7.10).
+21. Publish `openapi/openapi.yaml` for the web and mobile repos (they build in their own repos).
+22. P2 only, after the go decision: booking, provider onboarding, escrow, warranty, fleet (7.10).
 
 ---
 
@@ -503,7 +417,7 @@ Build in this order. Each file may depend only on files above it. This follows t
 - [ ] Webhooks use raw body and replay check (7.1.7, NFR-26).
 - [ ] Every file has a test file in the mirror path (7.4).
 - [ ] Migrations are in the same PR as schema changes (doc 4, 4.8).
-- [ ] Mobile storage uses Keychain and Keystore only (7.3, NFR-31).
+- [ ] Every write that changes money, stock or state has an idempotency rule (doc 5, 5.1.3).
 
 ---
 
@@ -511,13 +425,12 @@ Build in this order. Each file may depend only on files above it. This follows t
 
 | # | Decision | Recommendation |
 |---|---|---|
-| D-14 | Mobile framework | React Native with Expo (see doc 6) |
-| D-18 | How `packages/` is shared | Path alias inside the monorepo, copy-in release later if needed |
 | D-19 | `middlewares/` or `middleware/` | `middlewares/` (team template) |
 | D-20 | Repo layer everywhere or nowhere | Add `repos/` for money, stock, orders, and use Prisma directly in other services only if the team agrees. Do not mix patterns. |
-| D-21 | Mobile E2E tool | Maestro (simpler to run in CI) or Detox |
-| D-22 | Certificate pinning | Yes for production builds, with a rotation plan |
-| D-40 | Repository layout | This repo = backend only; web, mobile, contracts in separate repos (7.0) |
+| D-40 | Repository layout | **Decided:** this repo = backend only (7.0). |
+| D-7 | Database host | **Decided for now:** Supabase (doc 4, 4.0.1). |
+
+D-14, D-21 and D-22 (mobile framework, mobile E2E tool, certificate pinning) are decided in the mobile repo.
 
 ---
 
@@ -540,8 +453,6 @@ Folders and files below are reserved. Do not create them in P1 PRs. Each one nee
 | src/services/fleet.service.ts | Service | Fleet accounts, members, approvals, bulk pricing | P2 | tests/services/fleet.service.test.ts |
 | src/statemachines/booking.machine.ts | Pure | Booking states | P2 | tests/statemachines/booking.machine.test.ts |
 | src/integrations/escrow/escrow-partner.client.ts | Adapter | Licensed escrow partner (needs legal approval first) | P2 | tests/integrations/escrow/escrow-partner.client.test.ts |
-| web/src/pages/provider/*, web/src/pages/fleet/* | Pages | Provider and fleet dashboards | P2 | web/tests mirror |
-| mobile/src/shells/customer/screens/booking/* | Screens | Booking flow (doc 6, 6.4.5) | P2 | __tests__ mirror |
 
 Changes to P1 files that P2 needs (add in the P2 PR, not before):
 - `quote.service.ts`: installer fee line (`installerFeeSantim`), P2 only.

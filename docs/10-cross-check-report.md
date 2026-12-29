@@ -1,6 +1,6 @@
 # 10. Cross-Check Report
 
-**Project:** Meda Garage · **Status:** Review v1.0 · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Review v1.1 (owner decisions added, 10.12) · **Date:** 29 Dec 2026
 **Checked:** docs 1 to 9, and the code in this repository (`src/`, `prisma/`, `.github/`, `.env.example`, `package.json`)
 **Checked against:** Production Application Documentation Checklist (2026)
 
@@ -54,7 +54,7 @@
 | ID | Severity | Where | Problem | Action | Status |
 |---|---|---|---|---|---|
 | X-10 | High | SRS FR-094 vs docs 3, 4, 5, 8 | SRS: stock goes down at **accept**. Docs 4/5/8 (D-5): stock is **reserved at placement**. Docs 4 §4.4 still said "accepted: stock reserved" and "rejected: stock not reserved". Doc 5 still said accept "reserves stock" and reject "stock not changed". | SRS FR-094 updated to D-5. All leftover wording fixed. Reject now releases the reservation everywhere. | Fixed in docs |
-| X-11 | High | Doc 4 Listing note, doc 8 F-19 | `consumeStock` runs at **completed** (after the return window), but a return can be opened on a **delivered** order (before completion). When that part comes back, `quantity` is increased, but it was never decreased. Stock is counted twice. | Proposed D-37: consume stock at **delivered** (pickup: when the customer collects). Docs 4, 8, 9 updated. | Needs decision (D-37) |
+| X-11 | High | Doc 4 Listing note, doc 8 F-19 | `consumeStock` runs at **completed** (after the return window), but a return can be opened on a **delivered** order (before completion). When that part comes back, `quantity` is increased, but it was never decreased. Stock is counted twice. | **D-37 decided (owner):** stock leaves the count when the payment is confirmed (Telebirr paid, COD cash recorded). Idempotent through `StockMovement`. Docs 2, 3, 4, 5, 8, 9 updated. | Fixed in docs |
 | X-12 | High | SRS FR-143, FR-192, FR-193; doc 4 §4.4 | "Completed" means "return window passed". FR-193 lets only completed orders be reviewed, so a buyer must wait 24 h to rate. FR-192 says "after delivery". Doc 3 UC-10 also allows returns on "Completed" orders, which by definition are past the window. | Proposed D-38: reviews allowed from **delivered**; returns only from **delivered** (inside window); `completed → return_requested` removed. | Needs decision (D-38) |
 | X-13 | Medium | Doc 4 Listing `reservedQuantity` note | Field note said "held by accepted orders"; the rule below it says "held from placement". | Fixed. | Fixed in docs |
 | X-14 | High | SRS FR-130, doc 4 §4.4 | Pickup orders have no path: `accepted → rider_assigned → picked_up → delivered` needs a rider. FR-130 promises a pickup code, but no doc says who checks it. | New states and transitions: `accepted → ready_for_pickup → delivered` (merchant enters customer's pickup code). New FR-287, endpoint, function F-50, tests. | Fixed in docs |
@@ -84,9 +84,9 @@
 | X-33 | Medium | Doc 8 F-25 vs SRS FR-276 | F-25 ranks riders "nearest first", which is the P2 feature "automated nearest-rider dispatch" (FR-276). P1 is manual dispatch. | Proposed D-43: P1 offers go to online riders in the zone (no ranking), or Ops picks riders. | Needs decision (D-43) |
 | X-34 | Medium | Doc 8 F-40 vs SRS FR-089 vs doc 4 DB-07 | Three different import match keys: "shop + part number + condition" (SRS), "shop + part number or name+brand + condition" (F-40), "shop + part + condition" (DB). | One rule: each row is matched to a `Part` (brand + part number, else brand + name), then upsert by `(shopId, partId, condition)`. New parts go to moderation and the listing stays `draft`. | Fixed in docs |
 | X-35 | Medium | Doc 8 F-45 vs doc 7 §7.6 | F-45 says HMAC-SHA256; doc 7 lists `TELEBIRR_PUBLIC_KEY`, which means an RSA signature. | F-45 now supports the algorithm in the provider spec (D-27); RSA public-key check assumed. | Fixed in docs |
-| X-36 | Low | Doc 8 F-33 | Function lives in `return-decision.service.ts`, but its test is in `packages/money/tests/refund.test.ts`, and doc 7 does not list `packages/money/src/refund.ts`. | Moved to `packages/money/src/refund.ts`; doc 7 updated. | Fixed in docs |
+| X-36 | Low | Doc 8 F-33 | Function lives in `return-decision.service.ts`, but its test is in `packages/money/tests/refund.test.ts`, and doc 7 does not list `packages/money/src/refund.ts`. | Moved to `src/money/refund.ts` (pure), test in `tests/money/refund.test.ts`; doc 7 updated. | Fixed in docs |
 | X-37 | Low | Doc 8 F-39 vs doc 4 DataRequest | F-39 sets status `cancelled`; enum has no `cancelled`. | Added. | Fixed in docs |
-| X-38 | Medium | SRS §2.4 vs FR-067 vs docs 3, 6 | SRS intro lists **6** wizard steps; FR-067 calls Availability "Step 3"; docs 3 and 6 use **5** steps. | Proposed D-39: 5 steps (Business, Location, Availability, Product and gallery, Agreement). SRS note added. | Needs decision (D-39) |
+| X-38 | Medium | SRS §2.4 vs FR-067 vs docs 3, 6 | SRS intro lists **6** wizard steps; FR-067 calls Availability "Step 3"; docs 3 and 6 use **5** steps. | **D-39 decided (owner: "as simple as possible"):** 3 steps (Business; Shop location, hours and photo; Review and agree). First product after the wizard. Docs 2, 3, 4, 6, 9 updated; design must follow. | Fixed in docs |
 | X-39 | Medium | Doc 6 onboard-3 vs doc 4 | "Maximum orders per day" field on the wizard has no FR and no DB column. | Added `Shop.maxOrdersPerDay?` (optional, informational in P1). | Fixed in docs |
 | X-40 | Low | Doc 3 UC-17 vs SRS FR-033 | UC-17 says field agents use MFA; FR-033 does not list field agents. | New FR-290 adds field agents to the MFA rule (D-50). | Fixed in docs |
 | X-41 | High | Doc 5 §5.4 vs SRS FR-007 vs doc 8 F-05 | OTP lock is "per request" in doc 5. Asking for a new code resets the 5 tries. FR-007 says the **number** is blocked. F-05 half-fixes it. `OtpRequest` has no `lockedUntil`. | Lock is per phone number (blind index), checked on request **and** verify. Docs 4, 5, 8, 9 aligned. | Fixed in docs |
@@ -95,7 +95,7 @@
 | X-44 | Medium | Doc 6 `usePlaceOrder` | Idempotency key "once per attempt" means a retry gets a new key and can create a second order. | Key is made once per checkout and reused on every retry until success or cart change. | Fixed in docs |
 | X-45 | Medium | Doc 9 §9.14 | Many SC rows point to tests that do not exist or are wrong (SC-05 → T-PAY-03, SC-43 → T-PAY-02, SC-18 → "T-SEARCH", SC-09, SC-36, SC-37, SC-41, SC-44, SC-46, SC-48 have no ID). | New test IDs added; mapping fixed. | Fixed in docs |
 | X-46 | Low | Doc 4 §4.6 | Order history index says FR-154 (merchant); customer history is FR-141. | Fixed. | Fixed in docs |
-| X-47 | Medium | Doc 7 §7.0 vs this repository | Doc 7 describes a monorepo (`backend/`, `web/`, `mobile/`, `packages/`). This repository **is** the backend, at the root (`src/`, `prisma/`). | Proposed D-40: this repo stays backend-only; `web`, `mobile` and shared packages live in their own repos. Doc 7 now shows both and maps paths. | Needs decision (D-40) |
+| X-47 | Medium | Doc 7 §7.0 vs this repository | Doc 7 describes a monorepo (`backend/`, `web/`, `mobile/`, `packages/`). This repository **is** the backend, at the root (`src/`, `prisma/`). | **D-40 decided (owner):** this repo is backend only. Doc 7 rewritten: no `backend/`, `web/`, `mobile/` or `packages/` folders; web and mobile live in their own repos and use `openapi/openapi.yaml`. | Fixed in docs |
 | X-48 | Medium | Doc 7 vs code | File names differ: doc `utils/api-error.ts`, `utils/response.ts`, `rate-limit.middleware.ts`; code `utils/ApiError.ts`, `utils/ApiResponse.ts`, `rateLimiter.middleware.ts`. | Doc 7 §7.1.8a lists the current files and the target name for each. Pick one naming style (D-19 extended). | Fixed in docs |
 | X-49 | Low | Doc 7 vs `.nvmrc`, CI | Doc says Node 22 LTS; `.nvmrc` and CI use Node 20 (end of life April 2026). | Doc keeps Node 22; code follow-up C-09. | Fixed in docs, code follow-up |
 
@@ -225,22 +225,22 @@ The SRS had no SEO or metadata requirement. Meda Garage is mainly an Android app
 | X-125 | Decision numbers are spread over 7 docs with no single list. | One list in §10.9. | Fixed in docs |
 | X-126 | WCAG target is 2.1 AA (NFR-40); the 2026 checklist suggests 2.2 AA. | Proposed NFR-71 / D-48. | Needs decision (D-48) |
 | X-127 | Docs have "Final draft v1.0" but the SRS they depend on is "v0.1 draft". | SRS raised to v0.2 with a change log. | Fixed in docs |
-| X-128 | No OpenAPI file yet, though NFR-65 needs one. | Doc 7 lists `openapi/openapi.yaml`, generated from `packages/contracts`. | Fixed in docs |
+| X-128 | No OpenAPI file yet, though NFR-65 needs one. | Doc 7 lists `openapi/openapi.yaml`, generated from `src/schemas/`. | Fixed in docs |
 | X-129 | Prisma schema is empty. Doc 4 says "write here first" — correct order. No issue, but the first migration must include the hand-written SQL (DB-01 to DB-21). | No change. | — |
 
 ---
 
 ## 10.9 Open decisions (all documents)
 
-Earlier decisions keep their numbers. New ones start at D-36.
+Earlier decisions keep their numbers. New ones start at D-36. Rows marked **Decided** were answered by the owner on 29 Dec 2026 (10.12).
 
 | # | Decision | Recommendation (proposed) | Owner | Doc |
 |---|---|---|---|---|
 | D-1 | Mobile auth: cookies or Bearer | Web cookies, mobile Bearer | Backend lead | 5 |
 | D-2 | Argon2id or bcrypt | Argon2id | Backend lead | 4 |
 | D-5 | Stock reserved at placement | Yes (now in SRS FR-094) | Backend, product | 4, 5, 8 |
-| D-6 | Telebirr settlement and fees | — | Product, finance | 4 |
-| D-7 | Data location | After legal review | Legal, DevOps | 4 |
+| D-6 | Telebirr settlement and fees | **Decided:** Meda Garage pays the fee; money arrives at transaction time | Owner | 2, 3, 4, 8 |
+| D-7 | Data location | **Decided for now:** Supabase (doc 4 4.0.1). Legal review still to do before scale-up | Owner; legal later | 2, 4, 7, 9 |
 | D-8 | City table in first release | Yes | Product | 4 |
 | D-9 | Error envelope | Keep template shape; add `errorCode`, `details`, `requestId` | Backend lead | 5 |
 | D-10 | "Already registered" at OTP request | Accept, rate-limited | Product | 5 |
@@ -250,8 +250,8 @@ Earlier decisions keep their numbers. New ones start at D-36.
 | D-14 | Mobile framework | React Native + Expo | Frontend lead | 6 |
 | D-15 | Web framework | React 19 + Vite | Frontend lead | 6 |
 | D-16 | Figma tokens | Export before build | Designer | 6 |
-| D-17 | Amharic copy owner | — | Product | 6 |
-| D-18 | Sharing `packages/` | See D-40 | Tech lead | 7 |
+| D-17 | Amharic copy owner | **Still open.** Someone must translate every app text, SMS and legal page into Amharic, and a native speaker must check it | Owner | 6 |
+| D-18 | Sharing `packages/` | Not needed: backend only (D-40); API shared through `openapi/openapi.yaml` | — | 7 |
 | D-19 | Folder and file naming | `middlewares/`, kebab-case files | Backend lead | 7 |
 | D-20 | Repo layer | Money, stock, orders only | Backend lead | 7 |
 | D-21 | Mobile E2E tool | Maestro | QA | 7 |
@@ -259,21 +259,21 @@ Earlier decisions keep their numbers. New ones start at D-36.
 | D-23 | OTP sign-in during password lock | Yes, OTP has its own limits | Product, security | 8 |
 | D-24 | Commission base | Items after discount, no delivery fee | Finance | 8 |
 | D-25 | Delivery fee on merchant-fault returns | Refund it | Legal, product | 8 |
-| D-26 | Minimum payout and carry-over | — | Finance | 8 |
+| D-26 | Minimum payout and carry-over | **Decided:** below the minimum, carry to the next payout and notify the merchant (FR-291). **Still open:** the minimum amount | Owner, finance | 2, 4, 8 |
 | D-27 | Telebirr signature algorithm | From provider spec | Backend lead | 8 |
 | D-28 | Distance for delivery fee | Straight line in P1 | Ops | 8 |
 | D-29 | Exchange returns | Manual in P1 | Product | 8 |
 | D-30 | Restocking fee | 0 | Product | 8 |
 | D-31 | Test tools | Vitest, Supertest, Playwright, Maestro | Leads | 9 |
 | D-32 | CI Postgres service | Required (release blocker) | DevOps | 9 |
-| D-33 | Telebirr sandbox credentials | — | Product, DevOps | 9 |
-| D-34 | Staging SMS sink | — | DevOps | 9 |
-| D-35 | Pen test and restore drill owner | — | Product, DevOps | 9 |
+| D-33 | Telebirr sandbox credentials | **Decided:** held by the owner or the PM (M); never in the repo | Owner / PM | 9 |
+| D-34 | Staging SMS | **Decided:** real telecom SMS gateway, sending only to an allow-list of team test numbers | Owner | 2, 9 |
+| D-35 | Pen test and restore drill owner | **Decided:** PM (M) | PM | 9 |
 | **D-36** | Telebirr start when provider is slow or down | Order created; provider called after commit; `checkoutUrl` may be null; `POST /payments/:id/start` retries | Backend lead, product | 5, 8, 9 |
-| **D-37** | When stock leaves `quantity` | At `delivered` (pickup: when collected), not at `completed` | Backend lead | 4, 8, 9 |
+| **D-37** | When stock leaves `quantity` | **Decided:** when the payment is confirmed (Telebirr paid; COD cash recorded by rider or merchant). Every stock change is idempotent | Owner | 2, 3, 4, 5, 8, 9 |
 | **D-38** | Reviews and returns timing | Reviews from `delivered`; returns only from `delivered` inside the window | Product | 2, 3, 4, 8 |
-| **D-39** | Merchant wizard steps | 5 steps | Product, designer | 2, 3, 6 |
-| **D-40** | Repository layout | This repo = backend only; web, mobile, contracts in separate repos (contracts published as a private npm package) | Tech lead | 7 |
+| **D-39** | Merchant wizard steps | **Decided:** 3 steps ("as simple as possible") | Owner | 2, 3, 4, 6, 9 |
+| **D-40** | Repository layout | **Decided:** this repo = backend only | Owner | 7 |
 | **D-41** | Public web catalog | P1: share pages only (with OG and JSON-LD). Full catalog and sitemap: P2 | Product | 6 |
 | **D-42** | Recycled phone numbers | Freeze old account; support verifies; never transfer orders or payouts | Product, legal | 2 |
 | **D-43** | Rider offers in P1 | Broadcast to online riders in the zone, or Ops picks; no ranking | Ops | 8 |
@@ -316,14 +316,32 @@ Example: **FR-136 Place order once** (double tap, retry).
 | Step | Doc | Status after this review |
 |---|---|---|
 | SRS requirement | FR-136 | One order and one charge |
-| Business rule | D-5, D-36 | Stock reserved at creation; provider start after commit |
-| Database | Doc 4 `Order.idempotencyKey`, `IdempotencyKey`, DB-03, DB-04 | OK |
-| API | Doc 5 `POST /orders` | `Idempotency-Key` required; replay header; `checkoutUrl` may be null |
+| Business rule | D-5, D-36, D-37 | Stock reserved at creation, leaves at payment; provider start after commit |
+| Database | Doc 4 `Order.idempotencyKey`, `IdempotencyKey`, `StockMovement`, DB-03, DB-04, DB-27, DB-28 | OK |
+| API | Doc 5 `POST /orders`, 5.1.3 idempotency map | `Idempotency-Key` required; replay header; in-progress rule; `checkoutUrl` may be null |
 | Frontend | Doc 6 checkout, `usePlaceOrder` | Key made once per checkout, reused on retry (fixed X-44) |
 | Unit test | T-ORD-09, T-ORD-10 | OK |
-| Integration test | T-ORD-11, T-API-05 | OK |
+| Integration test | T-ORD-11, T-API-05, T-IDM-01 to T-IDM-12 | OK |
 | System test | E2E-01, E2E-02 | OK |
 | Security test | T-SEC-20, T-SEC-24 | OK |
 | Monitoring | NFR-62 order failure alert | OK |
 
 Use the same table for every Must requirement before build. A row that cannot be filled is a gap.
+
+---
+
+## 10.12 Owner decisions (29 Dec 2026)
+
+| # | Question | Owner's answer | What changed in the docs |
+|---|---|---|---|
+| D-37 | When does stock leave the shop's count? | After payment. Make sure idempotency is documented. | FR-094 (v0.3); doc 4 stock table and new `StockMovement` (DB-28) and ledger key (DB-27); doc 5 new 5.1.3 idempotency map and webhook, accept, reject, cash rules; doc 8 F-19 rewritten, F-20, F-21, F-23, F-27, F-28, F-32, F-50; doc 9 T-ORD-21, T-ORD-25, new T-IDM-01 to T-IDM-12. |
+| D-39 | How many steps in merchant sign-up? | As simple as possible. | 3 steps; first product after the wizard; hours pre-filled. SRS FR-067, FR-069, FR-070; UC-03; doc 4 `onboardingStep` 1 to 3; doc 6 onboard screens; doc 9 E2E-03, T-ONB-01. |
+| D-40 | One repo for everything? | Remove it. | Doc 7 is backend only; web and mobile sections removed; `packages/*` paths moved into `src/money`, `src/schemas`, `src/i18n` across docs 7, 8, 9. |
+| D-6 | Telebirr fee and settlement | Meda Garage pays the fee; money arrives at transaction time. | SRS open question 1; doc 4 `Payment.providerFeeSantim`, ledger account `payment_fee_expense`; doc 8 F-23; T-IDM-12. |
+| D-7 | Where is the data stored? | Supabase for now. | SRS NFR-35 note; doc 4 new 4.0.1 Supabase rules (pooled vs direct URL, no Data API, RLS deny-all, roles, backups, region); doc 7 env vars; doc 9 environments, T-SB-01. |
+| D-26 | Smallest payout and smaller amounts | Carry to the next payout and notify the merchant. | New FR-291; doc 4 `Payout.belowMinimumSantim`, status `carried_forward`; doc 8 F-35; T-PAY-02. Minimum amount still open. |
+| D-33 | Telebirr sandbox account | Owner or M (PM). | Doc 9 environments and 9.20. |
+| D-34 | Staging SMS | Telecom. | NFR-69: real telecom gateway with an allow-list of test numbers; `SMS_ALLOWLIST`; T-SMS-01. |
+| D-35 | Pen test and restore drill | M (PM). | Doc 9 T-NFR-06, T-NFR-16, 9.20. |
+
+Still open from this round: D-17 (who writes and checks the Amharic text), the minimum payout amount (D-26), and all proposed decisions not listed above (D-36, D-38, D-41 to D-48, D-50 and the older ones in 10.9).

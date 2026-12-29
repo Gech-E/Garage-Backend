@@ -1,6 +1,6 @@
 # 5. API Specification
 
-**Project:** Meda Garage · **Status:** Final draft v1.1 (for review, updated after the doc 10 cross-check) · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Final draft v1.2 (for review, updated with owner decisions D-6, D-37) · **Date:** 29 Dec 2026
 **Phase:** P1 for sections 5.2.1 to 5.2.15. P2 paths are reserved in 5.2.16 and return 404 while the feature flag is off.
 **Depends on:** 3. Use Cases, 4. Database · SRS section 2, 3 (NFR-17 to NFR-26, NFR-58, NFR-65)
 **Feeds into:** Controllers and routes (doc 7), function spec (doc 8), API tests (doc 9)
@@ -25,7 +25,7 @@
 | Pagination | Cursor based: `?limit=20&cursor=…`. Response has `nextCursor` (null at the end). Max `limit` 50. |
 | Filtering and sorting | `?status=placed&sort=-placedAt`. Only fields listed in this doc are allowed. Others return 400. |
 | Field selection | Not used in P1. Each endpoint returns a fixed shape. |
-| Idempotency | Every `POST` that creates money, orders, deliveries, returns or uploads needs an `Idempotency-Key` header (UUID). Same key and same body returns the saved response. Same key and different body returns 422. Keys live 24 hours (doc 4, `IdempotencyKey`). |
+| Idempotency | Every `POST` that creates money, orders, deliveries, returns or uploads needs an `Idempotency-Key` header (UUID). Same key and same body returns the saved response. Same key and different body returns 422. Keys live 24 hours (doc 4, `IdempotencyKey`). Full rules for every write path: 5.1.3. |
 | Versioning | Old mobile versions get a `426 Upgrade Required` with `errorCode: APP_UPDATE_REQUIRED` when below the minimum version (NFR-66). |
 | Timeouts | Client timeout 15 s (NFR-58). Server handles external calls with a 10 s timeout and a retry policy (doc 8). |
 | Request ID | The server always makes its own `X-Request-Id` (UUID), returns it, and writes it to every log line (NFR-60). A client `X-Request-Id` is kept as `clientRequestId` only if it is a valid UUID; anything else is ignored (stops log injection). |
@@ -48,6 +48,47 @@
 
 - **Public:** health, search, product and shop pages, catalog reads, auth flows, legal documents, app config, share-page data, webhooks (with signature).
 - **Protected:** everything else. Anonymous users get `401 UNAUTHENTICATED`.
+
+### 5.1.3 Idempotency (every write path)
+
+**Why:** on 3G a reply can be lost, a user can tap twice, a rider's phone can resend its offline queue, Telebirr can send the same callback many times, and a job can run again after a crash. Each of these must change data **once**. "Idempotent" means: doing the same request again gives the same result and changes nothing more.
+
+**Client rules (web and mobile)**
+- Make one `Idempotency-Key` (UUID v4) per user action, **before** the first send. Reuse the same key on every retry of that action, including after a timeout or app restart (keep it with the pending action). Make a new key only when the user changes the action (cart, address, amount, payment method).
+- Rider offline actions carry a `clientEventId` (UUID) made when the action happens, kept in the queue until the server answers.
+
+**Server rules**
+- The key is scoped to user + route. Stored with a hash of the request body for 24 hours (doc 4 `IdempotencyKey`).
+- Same key, same body, first request finished: return the saved status and body with `Idempotent-Replayed: true`. Nothing runs again.
+- Same key, same body, first request still running: the second waits on the unique insert (max 10 s), then returns the saved result; if the first is still running after that, 409 `REQUEST_IN_PROGRESS` with `Retry-After: 2`.
+- Same key, different body: 422 `IDEMPOTENCY_KEY_REUSED`.
+- First request failed with a 4xx: the error is saved and replayed. With a 5xx or a crash: nothing is saved, so the retry runs again safely (everything was in one transaction that rolled back).
+- Side effects after commit (provider calls, notifications) use their own keys (below), so a replay never repeats them.
+
+**Map of every write that changes money, stock or state**
+
+| Action | How a repeat is detected | What the repeat gets |
+|---|---|---|
+| `POST /orders`, `POST /agent/orders` | `Idempotency-Key` + `Order` unique (`customerId`, `idempotencyKey`) (DB-04) | Same order, 201, `Idempotent-Replayed: true` |
+| `POST /orders/:id/returns` | `Idempotency-Key` + one return per order | Same return |
+| `POST /uploads` | `Idempotency-Key` + same owner and checksum | Same upload |
+| `POST /payments/:id/start` | One open checkout per payment; our payment id is sent to Telebirr as the merchant order id, so Telebirr also rejects a second charge | Same `checkoutUrl` while valid, else 409 `PAYMENT_ALREADY_STARTED` |
+| Telebirr callback (`POST /webhooks/telebirr`) | `PaymentEvent` unique (`provider`, `providerEventId`) + `processedAt` (DB-18) | 200, no change |
+| Payment becomes `paid` (callback, re-check job or recheck button, whichever comes first) | `UPDATE Payment … WHERE status = 'pending'` | No change; current status returned |
+| Stock reserve, consume, release, restock | `StockMovement` unique (`orderItemId`, `kind`) (DB-28) | No change |
+| Ledger postings | `entryGroupId` from the business event, unique (`entryGroupId`, `account`, `direction`) (DB-27) | No second posting |
+| Merchant accept or reject | Order status + `version` | Same actor repeating the same action: 200 with the current order. Different action or stale version: 409 |
+| Rider steps, delivery code, cash (online or offline sync) | `DeliveryEvent` unique `clientEventId`; `CashEntry` unique per order (DB-22) | Current state, no new event |
+| Rider accepts an offer | `UPDATE Delivery … WHERE riderId IS NULL` | Same rider again: 200 with the job. Other rider: 409 `ALREADY_TAKEN` |
+| Refund to provider | Our refund id sent as the provider request id; every retry asks the provider for the status first (doc 8 F-37) | No second refund |
+| Payout send | `Payout` unique (`batchId`, `shopId`); our payout id as provider reference; status checked before any retry | No second payout |
+| Promo redemption | `PromoRedemption` unique per order (DB-23) | No second use |
+| Notifications and SMS | `Notification.dedupeKey` unique per user (DB-19) | No second message |
+| Jobs | `Job.dedupeKey`; every handler is safe to run twice | No second effect |
+| Bulk import | Upsert on (`shopId`, `partId`, `condition`) (DB-07) | Same listings, updated not duplicated |
+| Registration, phone change | `User.phoneBlindIndex` unique (DB-24) | 409 `PHONE_ALREADY_REGISTERED` |
+
+Not idempotent on purpose: `POST /auth/otp/request` (each call sends a new code; protected by rate limits and the per-number lock instead).
 
 ---
 
@@ -425,7 +466,7 @@ These endpoints were missing for P1 requirements.
 | GET | /shops/me/listings/export | M | UC-04 | FR-091 | P1 |
 | GET | /shop-orders/export | M | UC-04 | FR-091 | P1 |
 | POST | /shop-orders/:id/ready-for-pickup | M | UC-06 | FR-287 | P1 |
-| POST | /shop-orders/:id/pickup-complete | M (customer's code) | UC-06 | FR-287 | P1 |
+| POST | /shop-orders/:id/pickup-complete | M (customer's code; for COD also `collectedSantim`) | UC-06 | FR-287, FR-169 | P1 |
 | POST | /shop-orders/:id/rate-customer | M | UC-11 | FR-192 | P1 |
 | POST | /shop-returns/:id/received | M | UC-10 | FR-187 | P1 |
 | GET | /shops/me/special-offers | M | UC-04 | FR-102 | P1 |
@@ -622,14 +663,14 @@ Note on the example (no promo, so `promoDiscountSantim` is 0): 294,120 − 58,82
 
 ### POST /shop-orders/:id/accept
 
-**Purpose:** Merchant accepts the order. Stock is already reserved from placement (D-5); accept does not change it.
+**Purpose:** Merchant accepts the order. Stock is already reserved from placement (D-5), and for Telebirr it has already left the count at payment (D-37); accept does not change stock.
 **Auth:** Merchant owner or staff of the shop.
 **Linked:** UC-07. FR-149, FR-152, FR-094, NFR-15, SC-26, SC-27.
 
 Request: `{ "version": 3 }` (order version from GET).
 
 Rules:
-- Only from `placed` (409 `INVALID_STATE` otherwise).
+- Only from `placed` (409 `INVALID_STATE` otherwise). If the same merchant repeats accept on an order it already accepted: 200 with the current order (idempotent, 5.1.3).
 - Before deadline (`responseDeadlineAt`). After: 409 `RESPONSE_WINDOW_CLOSED`, and the timeout job cancels it.
 - Stock was already reserved when the order was placed (`POST /orders`), so accept does not change stock. Accept re-checks that each listing is still live (409 `ITEM_UNAVAILABLE`) and runs the version check, in one transaction.
 - Optimistic lock: version mismatch → 409 `CHANGED_BY_OTHER` ("changed by another user, reload").
@@ -640,7 +681,7 @@ Response 200: order with `status: accepted`.
 
 Request: `{ "reason": "out_of_stock" | "closing_soon" | "cannot_deliver" | "other", "note": "optional, max 200" }`.
 
-Rules: `reason` required (422 `REASON_REQUIRED` if missing; `other` needs a note of at least 10 characters). The stock reservation is released. Payment refunded if paid. Buyer notified (FR-200).
+Rules: `reason` required (422 `REASON_REQUIRED` if missing; `other` needs a note of at least 10 characters). Not paid yet (COD): the reservation is released. Paid (Telebirr): the items go back into stock (`restock`) and the refund is created in the same transaction. Buyer notified (FR-200).
 
 ### POST /uploads and POST /uploads/:id/complete
 
@@ -685,14 +726,14 @@ Request: `{ "code": "4821", "clientEventId": "uuid" }`.
 Rules:
 - Only at `arrived_buyer`. Otherwise 409 `INVALID_STEP`.
 - Compare hash. Wrong: `attempts + 1`. At 5: 423 `DELIVERY_CODE_LOCKED`, Ops alerted, unlock needs `/ops/deliveries/:id/unlock-code` (FR-167).
-- Right: order to `delivered`, `deliveredAt` set, stock consumed (D-37). Cash step for COD is then required before the job closes (FR-169).
+- Right: order to `delivered`, `deliveredAt` set. Cash step for COD is then required before the job closes (FR-169); stock leaves the count when the cash is recorded (D-37). For Telebirr the stock already left at payment.
 - The code is never returned in any rider or merchant response, never logged, and never sent to the rider or merchant (FR-167, FR-204). Only `GET /orders/:id/delivery-code` (the buyer of that order) returns it (FR-288).
 
 ### POST /rider/jobs/:id/cash
 
 Request: `{ "collectedSantim": 240296, "reason": null }`.
 
-Rules: `reason` required when `collectedSantim` differs from the expected total (DB-14). Alert Finance. Writes `CashEntry` and ledger lines.
+Rules: `reason` required when `collectedSantim` differs from the expected total (DB-14). Alert Finance. Writes `CashEntry`, ledger lines, marks the COD payment `paid` and moves stock out of the count (`consume`, D-37), all in one transaction. Idempotent by `clientEventId` and one `CashEntry` per order.
 
 ### POST /admin/users/:id/suspend
 
@@ -717,9 +758,9 @@ Rules:
 - Dedupe by `providerEventId`: an event that is already **processed** returns 200 with no change. An event that exists but is not processed (an earlier attempt crashed) is processed again. Insert and processing happen in one transaction (doc 8, F-23).
 - Do **not** reject old timestamps. Providers retry for hours with the original timestamp; rejecting them loses real payments. The signature plus the unique event id stop replay. The timestamp is only logged.
 - Before marking a payment paid, confirm it with the provider's status API (do not trust the callback body alone).
-- Paid: payment to `paid`, order to `placed`, stock stays reserved.
-- Failed: payment to `failed`, order to `cancelled`, reserved stock released.
-- Success for an order already cancelled (late payment): create a refund job (SC-25).
+- Paid: payment to `paid`, order to `placed`, **stock leaves the count** (`consume`, D-37), ledger posted with the Telebirr fee as Meda Garage's cost (D-6). All in one transaction.
+- Failed: payment to `failed`, order to `cancelled`, reservation released.
+- Success for an order already cancelled (late payment): create a refund job (SC-25). Stock is not touched (the reservation was already released).
 - Always return 200 quickly for valid signatures. Heavy work goes to a job (NFR-10).
 
 Errors: 401 `INVALID_SIGNATURE`. 500 if processing fails (the provider retries). After 5 failed processing attempts for one event, a dead-letter row and an alert are created (NFR-62). The body is not logged in full.
@@ -798,6 +839,7 @@ Limits live in config, not code (NFR-68 cost control). Counters use the shared s
 | 410 | OTP_USED | OTP already used |
 | 422 | IDEMPOTENCY_KEY_REUSED | Same key, different body |
 | 422 | PROMO_INVALID | Promo code unknown, expired or used (returned as a warning in quotes, not as an error on orders) |
+| 409 | REQUEST_IN_PROGRESS | Same `Idempotency-Key` still being processed; retry after `Retry-After` |
 | 409 | PAYMENT_ALREADY_STARTED | `POST /payments/:id/start` when a checkout is already open |
 | 409 | SOCIAL_ALREADY_LINKED | This Google or Facebook account is linked to another user |
 | 413 | PAYLOAD_TOO_LARGE | JSON body over the route limit (16 KB default) |
@@ -849,6 +891,8 @@ Rules for all errors: 429 and 503 always send `Retry-After`. No stack trace, no 
 | D-12 | Cursor format | Opaque base64 of (sort key, id). Hides internal sort fields. |
 | D-36 | Telebirr start when the provider is slow or down | Order created; provider called after commit; `checkoutUrl` may be null; retry with `POST /payments/:id/start`. |
 | D-46 | Refresh retry grace | 30 seconds, same session, once. |
+| D-37 | When stock leaves the count | **Decided:** at payment confirmation (Telebirr paid, COD cash recorded). Idempotent (5.1.3). |
+| D-6 | Telebirr fee and settlement | **Decided:** Meda Garage pays the fee; money arrives at transaction time. |
 
 ---
 

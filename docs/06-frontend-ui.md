@@ -1,6 +1,6 @@
 # 6. Frontend: UI, Pages and Components
 
-**Project:** Meda Garage · **Status:** Final draft v1.1 (for review, updated after the doc 10 cross-check) · **Date:** 29 Dec 2026
+**Project:** Meda Garage · **Status:** Final draft v1.2 (for review, updated with owner decision D-39: 3-step merchant wizard) · **Date:** 29 Dec 2026
 **Phase:** P1 for the screens in 6.4.1 to 6.4.4 and the components in 6.7. P2 screens are in 6.4.5 and are not built in P1.
 **Depends on:** 3. Use Cases, 5. API · SRS section 2 and section 8 (design vs PRD problems)
 **Feeds into:** 7. Folder structure, 8. Function spec (frontend hooks), 9. Test plan (frontend)
@@ -180,12 +180,10 @@ Routes are web routes for the admin dashboard. Mobile screens use the same names
 | Screen key | Route | Access | UC | Notes | Phase |
 |---|---|---|---|---|---|
 | merchant-signup | role = Supplier | Public | UC-03 | Same as customer register, role preselected | P1 |
-| onboard-1 | `/onboard/business` | Merchant | UC-03 | Business name, TIN, owner name, phone, licence upload | P1 |
-| onboard-2 | `/onboard/location` | Merchant | UC-03 | Address, sub-city, woreda, map pin, pickup and delivery toggle | P1 |
-| onboard-3 | `/onboard/availability` | Merchant | UC-03 | Days (unique), hours, urgent toggle, "24 hours" option. For suppliers the field is "Maximum orders per day". | P1 |
-| onboard-4 | `/onboard/product` | Merchant | UC-03 | First spare part (name, price, discount, photo) and at least one shop photo, up to 10 (FR-069) | P1 |
-| onboard-5 | `/onboard/agreement` | Merchant | UC-03 | Scroll to end, tick, Complete | P1 |
-| pending | `/onboard/pending` | Merchant | UC-03 | "We will review within X hours", resubmit if rejected | P1 |
+| onboard-1 | `/onboard/business` | Merchant | UC-03 | Step 1 of 3. Business name, TIN, owner name, phone (prefilled), optional email, licence upload | P1 |
+| onboard-2 | `/onboard/shop` | Merchant | UC-03 | Step 2 of 3. Map pin first (fills address), sub-city, woreda, pickup and delivery toggle; working hours pre-filled Mon–Sat 08:30–18:00 with "Change" link (unique days, "24 hours", urgent toggle); one shop photo | P1 |
+| onboard-3 | `/onboard/review` | Merchant | UC-03 | Step 3 of 3. Summary with "Edit" links, Merchant Agreement (scroll to end, tick), Complete | P1 |
+| pending | `/onboard/pending` | Merchant | UC-03 | "We will review within X hours", resubmit if rejected. Shows "Add your first part" so the merchant can list parts while waiting | P1 |
 | dashboard | `/dashboard` | Merchant | UC-04 | Quick stats (Today, Week, Month), availability toggle, added parts | P1 |
 | new-orders | `/orders/new` | Merchant | UC-07 | Countdown per order | P1 |
 | order-detail | `/orders/:id` | Merchant | UC-07, UC-08 | Accept, reject with reason, handed over, rider code | P1 |
@@ -500,7 +498,7 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 | 1 | Features beyond P1 on screens | Hidden behind flags (6.4, 6.5.4) |
 | 2 | Terms screen copy from another product | Replace with real text (SRS section 4) |
 | 3 | Placeholder text about a clothing store | Real hints and examples |
-| 4 | Availability step: repeated Wednesday, "24" ambiguous, "Maximum Car/Day" | Day picker with unique days, "24 hours" option, "Maximum orders per day" for parts (6.5.4 onboard-3) |
+| 4 | Availability step: repeated Wednesday, "24" ambiguous, "Maximum Car/Day" | Day picker with unique days and "24 hours" option inside onboard-2; "Maximum orders per day" moved to shop settings (optional) |
 | 5 | TIN required in one flow, optional in another | One rule from legal. Spare parts requires TIN and licence (FR-062) |
 | 6 | Inconsistent step names ("Product" vs "Gallery") | Use one name per step (6.4.2) |
 | 7 | 20 percent off 2,941.20 shown as 2,451 | Server computes. Correct value is 2,352.96 ETB (6.5.6) |
@@ -532,7 +530,7 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 | D8 | Supplier availability step | "Maximum Car/Day" on a parts shop | "Maximum orders per day" for suppliers |
 | D9 | Supplier availability step | "Accept Urgent Repairs" | P1 wording: "Accept urgent orders" (FR-067). "Repairs" is P2. |
 | D10 | Supplier product step | Price "2,941.2" (one decimal) and "2,451 ETB" (no decimals) | Two decimals everywhere (FR-052) |
-| D11 | Supplier wizard | Wizard has Business Info, Location, Availability, Product, Terms. Garage Type field appears in the garage flow only. | Supplier wizard: 5 steps as in 6.4.2. Garage Type is P2. |
+| D11 | Supplier wizard | Wizard has Business Info, Location, Availability, Product, Terms. Garage Type field appears in the garage flow only. | Supplier wizard: 3 steps as in 6.4.2 (D-39). First product after the wizard. Garage Type is P2. |
 | D12 | Product page | "Escrow Service Applicable" and "Fits Suzuki Swift" shown | Escrow hidden in P1 (FR-121). "Fits" badge only when fitment is verified (FR-109). |
 | D13 | Product page | Warranty chip "3-month" vs "2 years or 40,000 km" in the Warranty tab | P1 shows the return policy (FR-120). Warranty is P2. |
 | D14 | Customer bottom navigation | Icons only, no labels | Visible labels (NFR-44) |
@@ -606,6 +604,7 @@ Copy in English and Amharic comes from the string table. No hard-coded text (NFR
 | D-17 | Amharic copy | Who writes and reviews it? Needed before pilot. |
 | D-41 | Public web SEO | P1: share pages only (6.14). Indexed catalog and sitemap in P2. |
 | D-48 | Accessibility level | WCAG 2.2 AA. |
+| D-39 | Merchant wizard | **Decided:** 3 steps, "as simple as possible". Design must be updated from 6 steps. |
 
 ---
 
